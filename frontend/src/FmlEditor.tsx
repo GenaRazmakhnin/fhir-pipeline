@@ -1,0 +1,214 @@
+import { useEffect, useRef, useState } from "react";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  bracketMatching,
+  defaultHighlightStyle,
+  StreamLanguage,
+  syntaxHighlighting,
+} from "@codemirror/language";
+import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
+import { EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
+import { Download } from "lucide-react";
+import type { Fhir } from "@octofhir/wasm-r4";
+import "./FmlEditor.css";
+
+import { Transaction } from "@codemirror/state";
+import { tags } from "@lezer/highlight";
+const fml = StreamLanguage.define({
+  tokenTable: { fmlFunction: tags.function(tags.variableName) },
+  token(stream) {
+    if (stream.eatSpace()) return null;
+    if (stream.match("//")) {
+      stream.skipToEnd();
+      return "comment";
+    }
+    if (stream.match(/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/))
+      return "string";
+    if (
+      stream.match(
+        /^(map|uses|imports|as|alias|source|target|group|then|where|check|log|extends|conceptmap|prefix|default|let)\b/,
+      )
+    )
+      return "keyword";
+    if (stream.match(/^\w+(?=\()/)) return "fmlFunction";
+    if (stream.match(/^[A-Z]\w*/)) return "typeName";
+    if (stream.match(/^\d+(\.\d+)?/)) return "number";
+    if (stream.match(/^(->|=|:)/)) return "operator";
+    if (!stream.match(/^\w+/)) stream.next();
+    return null;
+  },
+});
+
+async function context(ig?: Uint8Array) {
+  const [api, wasm] = await Promise.all([
+    import("@octofhir/wasm-r4"),
+    import("@octofhir/wasm-r4/octofhir_wasm_bg.wasm?url"),
+  ]);
+  await api.default({ module_or_path: wasm.default });
+  return api.Fhir.fromPackages("R4", ig ? [ig] : []);
+}
+
+type Finding = {
+  start: number;
+  end: number;
+  severity: Diagnostic["severity"];
+  message: string;
+};
+
+function check(runtime: Fhir, text: string): Diagnostic[] {
+  const findings: Finding[] = runtime.fmlCheck(text);
+  // FML gives UTF-8 byte positions. CodeMirror counts UTF-16 code units.
+  if (!findings.length) return [];
+  const bytes = new TextEncoder().encode(text);
+  const decoder = new TextDecoder();
+  const offset = (n: number) => decoder.decode(bytes.subarray(0, n)).length;
+  return findings.map(({ start, end, severity, message }) => ({
+    from: offset(start),
+    to: offset(end),
+    severity,
+    message,
+  }));
+}
+
+type Props = {
+  value: string;
+  onChange: (text: string) => void;
+  ig?: Uint8Array;
+};
+
+export default function FmlEditor({ value, onChange, ig }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const editor = useRef<EditorView | null>(null);
+  const update = useRef(onChange);
+  const [status, setStatus] = useState("");
+  const [issues, setIssues] = useState<Diagnostic[]>([]);
+  const [runtime, setRuntime] = useState<Fhir>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    update.current = onChange;
+  }, [onChange]);
+
+  useEffect(() => {
+    const view = new EditorView({
+      parent: host.current!,
+      extensions: [
+        fml,
+        syntaxHighlighting(defaultHighlightStyle),
+        lineNumbers(),
+        lintGutter(),
+        bracketMatching(),
+        history(),
+        keymap.of([...defaultKeymap, ...historyKeymap]),
+        EditorView.contentAttributes.of({
+          "aria-label": "FML",
+          spellcheck: "false",
+        }),
+        placeholder("Paste FML or suggest a map."),
+        EditorView.updateListener.of((event) => {
+          if (
+            event.docChanged &&
+            !event.transactions.some((t) => t.isUserEvent("external"))
+          )
+            update.current(event.state.doc.toString());
+        }),
+      ],
+    });
+    editor.current = view;
+    return () => {
+      editor.current = null;
+      view.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let ctx: Fhir | undefined;
+    setError("");
+    setRuntime(undefined);
+    context(ig)
+      .then((c) => {
+        if (!active) {
+          c.free();
+          return;
+        }
+        ctx = c;
+        setRuntime(c);
+      })
+      .catch((e) => {
+        if (active) setError(String(e));
+      });
+    return () => {
+      active = false;
+      ctx?.free();
+    };
+  }, [ig]);
+
+  useEffect(() => {
+    const view = editor.current!;
+    const text = value.replace(/\r\n?/g, "\n");
+    if (view.state.doc.toString() !== text)
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        annotations: [
+          Transaction.userEvent.of("external"),
+          Transaction.addToHistory.of(false),
+        ],
+      });
+    setIssues([]);
+    view.dispatch(setDiagnostics(view.state, []));
+    setStatus(text ? "Checking…" : "Empty map");
+    if (!text || !runtime) return;
+    const timer = setTimeout(() => {
+      try {
+        if (view.state.doc.toString() !== text) return;
+        const found = check(runtime, text);
+        view.dispatch(setDiagnostics(view.state, found));
+        setIssues(found);
+        setStatus(
+          found.length
+            ? found.length + " issue" + (found.length === 1 ? "" : "s")
+            : "FML check passed",
+        );
+      } catch (e) {
+        setStatus(String(e));
+      }
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [runtime, value]);
+
+  return (
+    <div className="fml-editor">
+      <div ref={host} />
+      <div className="fml-footer">
+        <span role="status">{error || status}</span>
+        <a
+          download="mapping.fml"
+          href={"data:text/plain;charset=utf-8," + encodeURIComponent(value)}
+        >
+          <Download size={14} />
+          Download .fml
+        </a>
+      </div>
+      {issues.length > 0 && (
+        <div className="fml-issues">
+          {issues.map((d, i) => (
+            <button
+              type="button"
+              key={i}
+              onClick={() => {
+                const view = editor.current!;
+                view.dispatch({
+                  selection: { anchor: d.from, head: d.to },
+                  scrollIntoView: true,
+                });
+                view.focus();
+              }}
+            >
+              {d.severity} · {d.message}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

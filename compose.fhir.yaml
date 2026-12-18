@@ -1,0 +1,29 @@
+name: fhir-pipeline-sandbox
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: octofhir
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d octofhir"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  octofhir:
+    image: ghcr.io/octofhir/octofhir-server:0.0.10
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18888:8888"
+    environment:
+      OCTOFHIR__BOOTSTRAP__ADMIN_USER__USERNAME: "admin"
+      OCTOFHIR__BOOTSTRAP__ADMIN_USER__PASSWORD: "${FHIR_SANDBOX_PASSWORD:?Set FHIR_SANDBOX_PASSWORD}"
+      OCTOFHIR__SERVER__BASE_URL: "http://127.0.0.1:18888"
+      OCTOFHIR__AUTH__ISSUER: "http://127.0.0.1:18888"
+      RUST_LOG: warn
+volumes:
+  pgdata:

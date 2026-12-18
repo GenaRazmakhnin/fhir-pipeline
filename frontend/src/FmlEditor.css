@@ -1,0 +1,51 @@
+.fml-editor {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  color: #202336;
+}
+.fml-editor .cm-editor {
+  height: 310px;
+  font-size: 12px;
+  background: #fafbff;
+}
+.fml-editor .cm-editor.cm-focused {
+  outline: 2px solid var(--purple);
+  outline-offset: -2px;
+}
+.fml-editor .cm-scroller {
+  font-family: ui-monospace, Menlo, monospace;
+  line-height: 1.65;
+}
+.fml-editor .cm-gutters {
+  background: #f4f5fb;
+  color: #727993;
+  border-color: var(--line);
+}
+.fml-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 3px 7px 3px 12px;
+  font-size: 12px;
+  color: #59637b;
+}
+.fml-footer a {
+  color: var(--purple);
+  flex-shrink: 0;
+  font-weight: 550;
+}
+.fml-issues {
+  max-height: 140px;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+}
+.fml-issues button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #b13540;
+}

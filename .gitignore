@@ -5,3 +5,6 @@ target/
 .env
 .env.*
 !.env.example
+
+/examples/sources/patients-10000.json
+examples/sources/patients-baseline.json

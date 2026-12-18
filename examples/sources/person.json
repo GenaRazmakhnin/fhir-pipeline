@@ -1,0 +1,9 @@
+{
+  "person": {
+    "uid": "demo-001",
+    "given": "Ada",
+    "family": "Example",
+    "dob": "1990-05-14",
+    "gender": "female"
+  }
+}

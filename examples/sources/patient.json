@@ -1,0 +1,8 @@
+{
+  "resourceType": "Patient",
+  "id": "demo-001",
+  "identifier": [{ "system": "https://example.org/patients", "value": "demo-001" }],
+  "name": [{ "family": "Example", "given": ["Ada"] }],
+  "gender": "female",
+  "birthDate": "1990-05-14"
+}

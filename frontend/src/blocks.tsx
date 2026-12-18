@@ -1,3 +1,6 @@
+import { createContext, useContext } from "react";
+import type { Runtime } from "./runtime";
+export const Activity = createContext<Runtime | null>(null);
 import {
   Handle,
   Position,
@@ -6,6 +9,9 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import {
+  FolderOpen,
+  Sparkles,
+  Server,
   FileJson,
   Package,
   Braces,
@@ -19,6 +25,18 @@ export const library = {
     group: "Input",
     icon: FileJson,
     detail: "Source data",
+  },
+  directory: {
+    title: "Directory",
+    group: "Input",
+    icon: FolderOpen,
+    detail: "Server files",
+  },
+  summary: {
+    title: "Analyze source",
+    group: "Processing",
+    icon: Sparkles,
+    detail: "Inventory & review",
   },
   ig: {
     title: "IG Package",
@@ -37,6 +55,12 @@ export const library = {
     group: "Processing",
     icon: ShieldCheck,
     detail: "Profile check",
+  },
+  server: {
+    title: "FHIR Server",
+    group: "Output",
+    icon: Server,
+    detail: "Manual delivery",
   },
   output: {
     title: "JSON Output",
@@ -62,18 +86,24 @@ export function block(kind: Kind, x: number, y: number, id: string): Block {
 
 export function starter(): Pipeline {
   return {
-    title: "Patient mapping",
+    title: "Directory mapping",
     nodes: [
-      block("input", 0, 220, "input"),
-      block("transform", 268, 220, "transform"),
-      block("validate", 536, 220, "validate"),
-      block("output", 804, 220, "output"),
-      block("ig", 402, 0, "ig"),
+      block("directory", 0, 205, "input"),
+      block("summary", 238, 205, "summary"),
+      block("transform", 476, 205, "transform"),
+      block("validate", 714, 205, "validate"),
+      block("output", 952, 205, "output"),
+      block("ig", 595, 0, "ig"),
+      block("server", 952, 400, "server"),
     ],
     edges: [
-      { id: "e1", source: "input", target: "transform" },
-      { id: "e2", source: "transform", target: "validate" },
-      { id: "e3", source: "validate", target: "output" },
+      ...["input", "summary", "transform", "validate", "output"].map(
+        (source, i) => ({
+          id: "e" + i,
+          source,
+          target: ["summary", "transform", "validate", "output", "server"][i],
+        }),
+      ),
       ...["transform", "validate"].map((target) => ({
         id: "ig-" + target,
         source: "ig",
@@ -94,13 +124,40 @@ export function Glyph({ kind }: { kind: Kind }) {
   );
 }
 
-function BlockCard({ data }: NodeProps<Block>) {
+function BlockCard({ data, id }: NodeProps<Block>) {
+  const rt = useContext(Activity);
+  const r = rt?.records[id];
+  const running = rt?.busy === id;
+  const step = rt?.loop.session?.running
+    ? rt.loop.session.steps.at(-1)
+    : undefined;
+  const bad = r?.error || r?.report?.valid === false;
   const { kind, label } = data;
   const processor = kind === "transform" || kind === "validate";
   return (
-    <div className={"card " + kind}>
-      {(processor || kind === "output") && (
-        <Handle type="target" position={Position.Left} title="Data input" />
+    <div
+      className={"card " + kind}
+      onDragOver={(e) => {
+        if (kind === "input" && e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          e.stopPropagation();
+          e.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDrop={(e) => {
+        if (kind === "input" && e.dataTransfer.files[0]) {
+          e.preventDefault();
+          e.stopPropagation();
+          void rt?.dropFile(id, e.dataTransfer.files[0]);
+        }
+      }}
+    >
+      {!["input", "directory", "ig"].includes(kind) && (
+        <Handle
+          type="target"
+          position={kind === "server" ? Position.Top : Position.Left}
+          title="Data input"
+        />
       )}
       {processor && (
         <Handle
@@ -113,11 +170,25 @@ function BlockCard({ data }: NodeProps<Block>) {
       )}
       <Glyph kind={kind} />
       <strong title={label}>{label}</strong>
-      <span>{library[kind].detail}</span>
-      {kind !== "output" && (
+      <span
+        className={
+          running ? "running" : bad ? "failed" : r?.status ? "done" : ""
+        }
+      >
+        {running
+          ? step?.title || "Running…"
+          : r?.error
+            ? "Needs review"
+            : r?.status || library[kind].detail}
+      </span>
+      {kind !== "server" && (
         <Handle
           type="source"
-          position={kind === "ig" ? Position.Bottom : Position.Right}
+          position={
+            kind === "ig" || kind === "output"
+              ? Position.Bottom
+              : Position.Right
+          }
           className={kind === "ig" ? "ig-port" : ""}
           title={kind === "ig" ? "IG package" : "Data output"}
         />

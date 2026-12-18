@@ -1,0 +1,31 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "https://example.org/fhir/Patient/demo-001",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "demo-001",
+        "identifier": [{ "system": "https://example.org/patients", "value": "demo-001" }],
+        "name": [{ "family": "Example", "given": ["Ada"] }],
+        "gender": "female",
+        "birthDate": "1990-05-14"
+      }
+    },
+    {
+      "fullUrl": "https://example.org/fhir/Observation/demo-101",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "demo-101",
+        "status": "final",
+        "code": {
+          "coding": [{ "system": "http://loinc.org", "code": "8302-2", "display": "Body height" }]
+        },
+        "subject": { "reference": "Patient/demo-001" },
+        "effectiveDateTime": "2025-02-15",
+        "valueQuantity": { "value": 168, "unit": "cm", "system": "http://unitsofmeasure.org", "code": "cm" }
+      }
+    }
+  ]
+}

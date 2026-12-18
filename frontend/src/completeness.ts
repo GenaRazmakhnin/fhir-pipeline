@@ -1,0 +1,187 @@
+type Field = { path: string; present: number; buckets: number[] };
+export type Group = {
+  type: string;
+  total: number;
+  bucketSize: number;
+  fields: Field[];
+};
+type Accumulator = {
+  total: number;
+  fields: Map<string, Field & { last: number }>;
+};
+
+const bucketSize = 500;
+// Match the R4 seed and scan bounds in backend/src/sources.rs, including zero-coverage fields.
+const patientFields = [
+  "id",
+  "meta",
+  "implicitRules",
+  "language",
+  "text",
+  "contained",
+  "extension",
+  "modifierExtension",
+  "identifier",
+  "identifier.system",
+  "identifier.value",
+  "active",
+  "name",
+  "name.family",
+  "name.given",
+  "telecom",
+  "telecom.system",
+  "telecom.value",
+  "gender",
+  "birthDate",
+  "deceasedBoolean",
+  "deceasedDateTime",
+  "address",
+  "address.line",
+  "address.city",
+  "address.state",
+  "address.postalCode",
+  "address.country",
+  "maritalStatus",
+  "multipleBirthBoolean",
+  "multipleBirthInteger",
+  "photo",
+  "contact",
+  "communication",
+  "generalPractitioner",
+  "managingOrganization",
+  "link",
+];
+const encoder = new TextEncoder();
+function fits(path: string) {
+  return (
+    path.length <= 160 &&
+    (path.length <= 53 || encoder.encode(path).length <= 160)
+  );
+}
+
+function add(group: Accumulator, type: string, row: Record<string, unknown>) {
+  const { fields } = group;
+  if (!group.total && type === "Patient") {
+    for (const path of patientFields)
+      fields.set(path, { path, present: 0, last: 0, buckets: [] });
+  }
+  const record = ++group.total;
+  const bucket = Math.floor((record - 1) / bucketSize);
+
+  function visit(value: unknown, path: string, depth: number): boolean {
+    if (depth > 128 || !fits(path)) return false;
+    let present = false;
+    if (Array.isArray(value)) {
+      for (const item of value)
+        if (visit(item, path, depth + 1)) present = true;
+    } else if (value !== null && typeof value === "object") {
+      for (const [key, item] of Object.entries(value)) {
+        if (visit(item, path + "." + key, depth + 1)) present = true;
+      }
+    } else {
+      present =
+        typeof value === "string"
+          ? Boolean(value.trim())
+          : typeof value === "boolean" || typeof value === "number";
+    }
+    let field = fields.get(path);
+    if (!field && fields.size < 256) {
+      field = { path, present: 0, last: 0, buckets: [] };
+      fields.set(path, field);
+    }
+    if (field && present && field.last !== record) {
+      field.last = record;
+      field.present++;
+      field.buckets[bucket] = (field.buckets[bucket] ?? 0) + 1;
+    }
+    return present;
+  }
+
+  for (const [key, item] of Object.entries(row)) {
+    if (key === "resourceType" || (type === "Bundle" && key === "entry"))
+      continue;
+    visit(item, key, 1);
+  }
+}
+
+export function completeness(value: unknown): Group[] {
+  const groups = new Map<string, Accumulator>();
+  let records = 0;
+  function collect(item: unknown, depth: number) {
+    if (depth > 128 || records >= 250000 || !item || typeof item !== "object")
+      return;
+    if (Array.isArray(item)) {
+      for (const child of item) collect(child, depth + 1);
+      return;
+    }
+    const row = item as Record<string, unknown>;
+    const type = row.resourceType;
+    if (
+      typeof type === "string" &&
+      /^[A-Z][a-zA-Z0-9]{0,63}$/.test(type) &&
+      (groups.has(type) || groups.size < 64)
+    ) {
+      const group = groups.get(type) ?? { total: 0, fields: new Map() };
+      groups.set(type, group);
+      add(group, type, row);
+      records++;
+    }
+    for (const child of Object.values(row)) collect(child, depth + 1);
+  }
+  collect(value, 0);
+  // Treat a headerless JSON source as a table until it has been mapped to FHIR.
+  if (!groups.size) {
+    const group: Accumulator = { total: 0, fields: new Map() };
+    for (const row of Array.isArray(value) ? value : [value]) {
+      if (group.total >= 250000) break;
+      if (row && typeof row === "object" && !Array.isArray(row))
+        add(group, "JSON", row);
+    }
+    if (group.total) groups.set("JSON", group);
+  }
+
+  return [...groups.keys()].sort().map((type) => {
+    const { fields, total } = groups.get(type)!;
+    const length = Math.ceil(total / bucketSize);
+    return {
+      type,
+      total,
+      bucketSize,
+      fields: [...fields.keys()].sort().map((path) => {
+        const { present, buckets } = fields.get(path)!;
+        return {
+          path,
+          present,
+          buckets: Array.from({ length }, (_, i) => buckets[i] ?? 0),
+        };
+      }),
+    };
+  });
+}
+
+export function compare(current: Group, baseline?: Group) {
+  const fields = new Map(current.fields.map((f) => [f.path, f]));
+  const before = new Map(baseline?.fields.map((f) => [f.path, f.present]));
+  const paths = new Set([...fields.keys(), ...before.keys()]);
+  return [...paths].sort().map((path) => {
+    const field = fields.get(path);
+    const present = field?.present ?? 0;
+    const percent = current.total ? (100 * present) / current.total : 0;
+    const delta =
+      baseline?.total && current.total
+        ? percent - (100 * (before.get(path) ?? 0)) / baseline.total
+        : null;
+    return {
+      path,
+      present,
+      missing: current.total - present,
+      percent,
+      delta,
+      buckets:
+        field?.buckets ??
+        new Array<number>(Math.ceil(current.total / current.bucketSize)).fill(
+          0,
+        ),
+    };
+  });
+}

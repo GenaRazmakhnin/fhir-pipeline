@@ -1,21 +1,46 @@
 # FHIR Pipeline
 
-Rust (Axum) API in `backend/` and a React Flow + TypeScript editor in `frontend/`.
+Local React Flow studio with a Rust (Axum) API and an in-browser OctoFHIR R4 WASM runtime. Use synthetic data on a trusted development network. The API has no authentication.
 
-## Local development
+## Run locally
 
-Install stable Rust with Cargo and Node.js 24 with npm. From the repository root run
+Install stable Rust and Node.js 24. From the repository root run
 
 ```sh
 npm ci
-npm run dev
+node scripts/generate-demo.mjs
+FHIR_SOURCE_DIR=examples/sources npm run dev
 ```
 
-Open [the app](http://127.0.0.1:5173/). Drafts are stored in the current browser. Blocks describe a graph and do not execute yet.
-Vite forwards `/api` to the API on port 3000. Once Cargo finishes compiling,
-[the health check](http://127.0.0.1:5173/api/health) returns `ok`.
+Open [the editor](http://127.0.0.1:5173/) or [the demo comparison](http://127.0.0.1:5173/?coverage=patients-10000.json&baseline=patients-baseline.json).
+The generator creates two git-ignored synthetic 10,000-Patient Bundles. The editor also works without these files.
 
-Ctrl+C stops both processes. To run them separately, use `npm run dev:api`
-and `npm run dev:web`. Restart the API after editing Rust files.
+Vite proxies `/api` to the local server on port 3000. Check [health](http://127.0.0.1:5173/api/health).
+To use your own directory, set `FHIR_SOURCE_DIR` to its absolute path before starting the API. Alternatively run these in separate terminals.
 
-Run `npm run build` to build the Rust binary and the frontend bundle.
+```sh
+npm run dev:api -- -- --source-dir /path/to/json
+npm run dev:web
+```
+
+The directory browser includes JSON files up to eight folders deep and skips hidden files and symlinks. Limits are 16 MiB per file, 10,000 scanned directory entries, 256 JSON files and 64 MiB per aggregate scan. The completeness API limits reports to 250,000 resources, 64 types and 256 paths per type. Check skipped and truncated flags when interpreting reports.
+
+## Demo
+
+1. Click **Directory** and **Analyze source**. Inspect the whole folder or select a synthetic file. Directory summaries and completeness reports are computed on the server. File selection for mapping loads the actual document into browser memory.
+2. Open **Field completeness**. Select a file and a baseline. For the two demo Bundles, Patient.birthDate is 50% filled against 80% in the baseline. Select **Show changes** for a difference heatmap when the denominators match. Columns represent consecutive groups of 500 resources in file order. No identity matching takes place. A repeated field counts at most once per resource. Blank strings, nulls and empty containers are missing. False and zero count as present. Patient has a set of predefined R4 paths in addition to observed fields. Other resource types show observed paths. Missing optional fields are not conformance failures.
+3. Select `person.json` and open **FML Transform**. Review the suggested Patient map and edit it with live diagnostics. Already structured FHIR resources default to pass-through. JSON Input remains available in the library for file drops and paste.
+4. Run the pipeline. The header runs the data path to the first JSON Output. Each connected block can run its upstream chain. Only one incoming data edge and one IG per processor are supported. Load an optional local R4 .tgz in **IG Package** and choose the profile in **Validate**. No automatic dependency resolution or terminology binding checks. Review the paths, hints and issue counts. Try `invalid-patient.json` or `bundle.json`.
+5. To enable optional **Codex** actions, install and sign into Codex CLI, then add `FHIR_AGENT=codex` to the API environment. The directory summary sends aggregate metadata only on request. **Improve FML with Codex** sends the visible draft, goal, profile URL, field paths and diagnostic hints. Review the payload for sensitive field names or code literals. The model receives no raw source document. Each loop allows up to three calls, runs local checks and keeps changes separate until accepted. Stopping the loop ignores pending results. An already submitted request can continue on the backend.
+6. See [FHIR sandbox setup](FHIR-SANDBOX.md) for Docker or an external endpoint. **FHIR Server** requires a validated single resource or a collection Bundle and an explicit send action. A pipeline run alone never delivers data.
+
+The browser saves and exports the graph layout. Source documents, maps, package bytes and reports are session-only. Download edited FML separately. The UI displays structural metadata and statistics. It does not anonymize files. Anyone with API access can retrieve source files, invoke configured agent reviews and request writes to the configured server.
+
+## Checks
+
+```sh
+npm run build
+node --test frontend/tests/*.mjs
+cargo test --manifest-path backend/Cargo.toml --locked
+cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
+```

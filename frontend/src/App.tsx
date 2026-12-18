@@ -1,3 +1,9 @@
+import { CoverageButton } from "./Heatmap";
+import { Cursor } from "./Loop";
+import { Inspector } from "./inspect";
+import { useRuntime } from "./runtime";
+import { Activity } from "./blocks";
+import { Play } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
   ReactFlow,
@@ -41,7 +47,7 @@ import {
 } from "./blocks";
 import "./style.css";
 
-const storageKey = "fhir-pipeline:draft:v1";
+const storageKey = "fhir-pipeline:draft:v3";
 const fit = { padding: 48, maxZoom: 1.16 };
 const dragKey = "application/x-pipeline-block";
 
@@ -168,8 +174,24 @@ function Studio() {
   const canvas = useRef<HTMLElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const { nodes, edges } = graph;
+  const rt = useRuntime(graph, edit);
   const active = nodes.find((n) => n.id === editing);
   const json = snapshot(graph);
+  const visible = !!active;
+  useEffect(() => {
+    const timer = setTimeout(
+      () => void flow.fitView({ ...fit, duration: 170 }),
+      70,
+    );
+    return () => clearTimeout(timer);
+  }, [visible, open, flow, !!rt.loop.session]);
+  function start() {
+    const end =
+      nodes.find((n) => n.data.kind === "output") ??
+      nodes.find((n) => n.data.kind === "validate") ??
+      nodes.at(-1);
+    if (end) void rt.run(end);
+  }
   useEffect(() => {
     try {
       localStorage.setItem(storageKey, json);
@@ -232,12 +254,13 @@ function Studio() {
         </button>
         <span className="status">
           {saved && <Check size={15} />}
-          {saved ? "Saved locally" : "Not saved"}
+          {saved ? "Layout saved" : "Not saved"}
         </span>
         <button
           title="Restore starter pipeline"
           onClick={() => {
             if (confirm("Replace this draft with the starter pipeline?")) {
+              rt.reset();
               set(starter());
               edit(undefined);
               void flow.fitView(fit);
@@ -246,6 +269,13 @@ function Studio() {
         >
           <RotateCcw />
         </button>
+        <CoverageButton
+          launch
+          file={
+            rt.records[nodes.find((n) => n.data.kind === "directory")?.id ?? ""]
+              ?.name
+          }
+        />
         <a
           className="export"
           href={
@@ -256,9 +286,19 @@ function Studio() {
           <Download size={16} />
           Export JSON
         </a>
+        <button
+          className="primary"
+          disabled={!!rt.busy || !nodes.length}
+          onClick={start}
+        >
+          <Play />
+          {rt.busy ? "Running…" : "Run pipeline"}
+        </button>
       </header>
       <div className="workspace">
-        {open && <Palette add={add} close={() => show(false)} />}
+        {open && !rt.loop.session && (
+          <Palette add={add} close={() => show(false)} />
+        )}
         <main
           ref={canvas}
           onDragOver={(e) => {
@@ -271,52 +311,61 @@ function Studio() {
             if (kinds.includes(kind)) add(kind, e);
           }}
         >
-          <ReactFlow<Block, Edge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            fitView
-            fitViewOptions={fit}
-            minZoom={0.15}
-            maxZoom={2}
-            deleteKeyCode={["Backspace", "Delete"]}
-            edgesReconnectable={false}
-            onNodesChange={(changes) =>
-              set((g) => ({ ...g, nodes: changes.applyTo(g.nodes) }))
-            }
-            onEdgesChange={(changes) =>
-              set((g) => ({ ...g, edges: changes.applyTo(g.edges) }))
-            }
-            isValidConnection={(c) =>
-              c.source !== c.target &&
-              (flow.getNode(c.source)?.data.kind === "ig") ===
-                (c.targetHandle === "context")
-            }
-            onConnect={(c) =>
-              set((g) => ({
-                ...g,
-                edges: addEdge(
-                  {
-                    ...c,
-                    className:
-                      c.targetHandle === "context" ? "context-edge" : undefined,
-                  },
-                  g.edges,
-                ),
-              }))
-            }
-            onNodeDoubleClick={(_, n) => edit(n.id)}
-            onPaneClick={() => edit(undefined)}
-            defaultEdgeOptions={{ type: "default", interactionWidth: 24 }}
-          >
-            <Background gap={20} size={1.2} color="#cdd1df" />
-            <MiniMap
-              pannable
-              zoomable
-              nodeColor="#aaa3e6"
-              maskColor="rgba(236,237,245,.65)"
-            />
-          </ReactFlow>
+          <Activity.Provider value={rt}>
+            <ReactFlow<Block, Edge>
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              fitView
+              fitViewOptions={fit}
+              minZoom={0.15}
+              maxZoom={2}
+              deleteKeyCode={["Backspace", "Delete"]}
+              edgesReconnectable={false}
+              onNodesChange={(changes) =>
+                set((g) => ({ ...g, nodes: changes.applyTo(g.nodes) }))
+              }
+              onEdgesChange={(changes) =>
+                set((g) => ({ ...g, edges: changes.applyTo(g.edges) }))
+              }
+              isValidConnection={(c) =>
+                c.source !== c.target &&
+                (flow.getNode(c.source)?.data.kind === "ig") ===
+                  (c.targetHandle === "context")
+              }
+              onConnect={(c) =>
+                set((g) => ({
+                  ...g,
+                  edges: addEdge(
+                    {
+                      ...c,
+                      className:
+                        c.targetHandle === "context"
+                          ? "context-edge"
+                          : undefined,
+                    },
+                    g.edges,
+                  ),
+                }))
+              }
+              onNodeClick={(_, n) =>
+                edit(rt.loop.session?.running ? rt.loop.session.job.id : n.id)
+              }
+              onPaneClick={() => {
+                if (!rt.loop.session?.running) edit(undefined);
+              }}
+              defaultEdgeOptions={{ type: "default", interactionWidth: 24 }}
+            >
+              <Cursor rt={rt} nodes={nodes} />
+              <Background gap={20} size={1.2} color="#cdd1df" />
+              <MiniMap
+                pannable
+                zoomable
+                nodeColor="#aaa3e6"
+                maskColor="rgba(236,237,245,.65)"
+              />
+            </ReactFlow>
+          </Activity.Provider>
           {!open && (
             <button className="reopen toolbar" onClick={() => show(true)}>
               <PanelLeft /> Blocks
@@ -329,36 +378,21 @@ function Studio() {
             <i />
             IG context
           </div>
-          {active && (
-            <div className="editor toolbar">
-              <Glyph kind={active.data.kind} />
-              <input
-                aria-label="Block name"
-                autoFocus
-                value={active.data.label}
-                maxLength={48}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === "Escape") edit(undefined);
-                }}
-                onChange={(e) =>
-                  flow.updateNodeData(active.id, { label: e.target.value })
-                }
-              />
-              <button
-                title="Delete block"
-                onClick={() => {
-                  void flow.deleteElements({ nodes: [active] });
-                  edit(undefined);
-                }}
-              >
-                <Trash2 />
-              </button>
-              <button title="Close" onClick={() => edit(undefined)}>
-                <X />
-              </button>
-            </div>
-          )}
         </main>
+        {active && (
+          <Inspector
+            key={active.id}
+            node={active}
+            nodes={nodes}
+            rt={rt}
+            go={edit}
+            rename={(label) => flow.updateNodeData(active.id, { label })}
+            remove={() => {
+              void flow.deleteElements({ nodes: [active] });
+              edit(undefined);
+            }}
+          />
+        )}
       </div>
     </div>
   );

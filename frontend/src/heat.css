@@ -1,0 +1,273 @@
+.coverage {
+  background: #f0edff;
+  color: #5542ba;
+  font-weight: 600;
+  border: 1px solid #e1dcfe;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+.coverage svg {
+  color: inherit;
+}
+.inspector .coverage {
+  width: 100%;
+  margin: 12px 0;
+}
+dialog.heat {
+  width: min(1360px, 96vw);
+  height: min(920px, 94dvh);
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0 26px;
+  background: #fff;
+  color: #272942;
+  border: 0;
+  border-radius: 18px;
+  box-shadow: 0 30px 100px #10122f40;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.heat[open] {
+  display: flex;
+  flex-direction: column;
+}
+.heat::backdrop {
+  background: #16182d75;
+  backdrop-filter: blur(4px);
+}
+.heat .head,
+.heat .privacy,
+.heat .actions,
+.heat .switches,
+.heat .metrics,
+.heat .scale,
+.heat .actions label,
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.heat .head {
+  padding: 19px 0;
+  border-bottom: 1px solid var(--line);
+}
+.heat .head strong {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+}
+.heat .icon {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  background: #604cce;
+  border-radius: 10px;
+  color: white;
+}
+.heat .privacy {
+  margin-left: auto;
+  gap: 5px;
+  color: #617083;
+  font-size: 12px;
+}
+.heat .switches {
+  padding: 17px 0;
+  flex-wrap: wrap;
+}
+.heat .switches label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #70768c;
+  font-size: 12px;
+}
+.heat select,
+.heat .actions label {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+  color: #30334b;
+  padding: 8px;
+  font: inherit;
+  max-width: 260px;
+}
+.heat .metrics {
+  align-items: stretch;
+}
+.heat .metrics > div {
+  display: grid;
+  gap: 5px;
+  border: 1px solid var(--line);
+  padding: 13px 18px;
+  flex: 1;
+  border-radius: 12px;
+}
+.heat .metrics b {
+  font-size: 24px;
+  font-weight: 630;
+  letter-spacing: -0.8px;
+}
+.heat .metrics small {
+  font-size: 12px;
+  color: #68738b;
+}
+.heat .metrics em {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  font-style: normal;
+}
+.heat .metrics > .metric-selected {
+  background: #f3f0ff;
+  color: #5440b4;
+  flex: 1.55;
+  border-color: #e7e1ff;
+}
+.metric-selected small:first-child {
+  font-family: monospace;
+  font-weight: 700;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.heat .actions {
+  padding: 16px 0;
+  color: #727892;
+  font-size: 12px;
+}
+.heat .actions label {
+  gap: 5px;
+  padding: 4px 8px;
+}
+.heat .scale {
+  margin-left: auto;
+  gap: 3px;
+}
+.heat .scale i {
+  width: 15px;
+  height: 12px;
+  border-radius: 2px;
+}
+.heat .scroll {
+  flex: 1;
+  overflow: auto;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.heat table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 12px;
+  white-space: nowrap;
+  text-align: right;
+}
+.heat th,
+.heat td {
+  border-bottom: 1px solid #ebeef5;
+  padding: 8px 13px;
+}
+.heat th {
+  color: #616983;
+  background: #f6f7fa;
+  position: sticky;
+  top: 0;
+  font-weight: 580;
+  z-index: 1;
+  padding: 11px 13px;
+}
+.heat tr > :first-child,
+.heat tr > :last-child {
+  text-align: left;
+}
+.heat tr > :last-child {
+  width: 45%;
+}
+.heat td button {
+  font:
+    12px ui-monospace,
+    monospace;
+  color: #343852;
+  padding: 0;
+}
+.heat tr:hover,
+.heat tr.highlight {
+  background: #f4f2ff;
+  cursor: pointer;
+}
+.heat tr.highlight td:first-child {
+  box-shadow: inset 3px 0 #745eda;
+}
+.heat tr.highlight button {
+  color: #6550c8;
+  font-weight: bold;
+}
+.strip {
+  gap: 3px;
+  min-width: 300px;
+}
+.strip i {
+  flex: 1;
+  min-width: 4px;
+  height: 19px;
+  border-radius: 3px;
+}
+.strip i:hover {
+  outline: 2px solid #252144;
+}
+.heat .footnote {
+  font-size: 12px;
+  color: #6e768e;
+  padding: 13px 0;
+}
+.heat .gain {
+  color: #08775c;
+}
+.heat .decline {
+  color: #bf3d4b;
+}
+@media (max-width: 850px) {
+  header .coverage {
+    font-size: 0;
+    gap: 0;
+  }
+  .heat .metrics > div {
+    padding: 8px;
+  }
+  .heat .metrics b {
+    font-size: 16px;
+  }
+  .heat .privacy,
+  .heat .scale {
+    display: none;
+  }
+  dialog.heat {
+    padding: 0 10px;
+    overflow: auto;
+  }
+  .heat .scroll {
+    min-height: 300px;
+  }
+  .heat .metrics {
+    flex-wrap: wrap;
+  }
+  .heat .head strong {
+    font-size: 16px;
+  }
+}
+.coverage-mini {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.coverage-mini meter {
+  margin-left: auto;
+  width: 48%;
+}
+.coverage-mini .line b {
+  min-width: 60px;
+  text-align: right;
+  margin-left: 0;
+}
+.coverage-mini meter::-webkit-meter-optimum-value {
+  background: #7760db;
+}

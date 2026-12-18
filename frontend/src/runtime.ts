@@ -1,0 +1,323 @@
+import { useIterations } from "./iterations";
+import { useEffect, useRef, useState } from "react";
+import type { Pipeline, Block } from "./blocks";
+import { inventory, request } from "./inventory";
+import { propose, transform, validate, inspectIG } from "./engine";
+
+export type Report = Awaited<ReturnType<typeof validate>>;
+export type RecordState = {
+  input?: unknown;
+  name?: string;
+  map?: string;
+  pass?: boolean;
+  bytes?: Uint8Array;
+  ig?: Awaited<ReturnType<typeof inspectIG>>;
+  profile?: string;
+  output?: unknown;
+  report?: Report;
+  previous?: Report;
+  error?: string;
+  status?: string;
+  response?: unknown;
+  review?: { key: string; answer?: string; pending: boolean };
+};
+type Records = Record<string, RecordState>;
+export function parse(raw: string) {
+  if (!raw.trim()) throw new Error("Choose a JSON file or paste JSON first.");
+  return JSON.parse(raw.replace(/^\uFEFF/, ""));
+}
+export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
+  const loop = useIterations();
+  const [records, set] = useState<Records>({});
+  const [busy, setBusy] = useState("");
+  const epoch = useRef(0);
+  const { nodes, edges } = graph;
+  function upstream(id: string) {
+    const seen = new Set<string>();
+    let prev = parent(id);
+    while (prev && !seen.has(prev.id)) {
+      seen.add(prev.id);
+      const record = records[prev.id];
+      if (record?.output !== undefined) return record.output;
+      if (record?.input !== undefined) return record.input;
+      if (prev.data.kind !== "summary") break;
+      prev = parent(prev.id);
+    }
+  }
+  const signature = JSON.stringify([
+    nodes.map((n) => n.id),
+    edges.map((e) => [e.source, e.target, e.targetHandle]),
+  ]);
+  function incoming(id: string, context = false) {
+    return edges.filter(
+      (e) => e.target === id && (e.targetHandle === "context") === context,
+    );
+  }
+  function parent(id: string) {
+    return nodes.find((n) => n.id === incoming(id)[0]?.source);
+  }
+  function context(id: string) {
+    return incoming(id, true)
+      .map((e) => records[e.source])
+      .find((s) => s?.bytes);
+  }
+  function cleared(r: RecordState): RecordState {
+    const { input, name, map, pass, bytes, ig, profile } = r;
+    return {
+      input,
+      name,
+      map,
+      pass,
+      bytes,
+      ig,
+      profile,
+      previous: r.report ?? r.previous,
+    };
+  }
+  useEffect(() => {
+    loop.cancel(true);
+    epoch.current++;
+    setBusy("");
+    set((all) =>
+      Object.fromEntries(
+        nodes.filter((n) => all[n.id]).map((n) => [n.id, cleared(all[n.id])]),
+      ),
+    );
+  }, [signature]);
+
+  function patch(id: string, changes: RecordState) {
+    loop.cancel(true);
+    epoch.current++;
+    setBusy("");
+    const clear = new Set([id]);
+    clear.forEach((source) =>
+      edges
+        .filter((e) => e.source === source)
+        .forEach((e) => clear.add(e.target)),
+    );
+    set((all) => {
+      const next = { ...all };
+      clear.forEach((k) => {
+        next[k] = cleared(all[k] ?? {});
+      });
+      if ("input" in changes)
+        clear.forEach((k) => {
+          next[k].previous = undefined;
+        });
+      next[id] = { ...next[id], ...changes };
+      return next;
+    });
+  }
+  function reset() {
+    loop.cancel(true);
+    epoch.current++;
+    setBusy("");
+    set({});
+  }
+
+  async function dropFile(id: string, file: File) {
+    edit(id);
+    const token = ++epoch.current;
+    try {
+      if (file.size > 16 * 1024 * 1024)
+        throw new Error("Maximum file size is 16 MiB.");
+      const input = parse(await file.text());
+      if (token === epoch.current)
+        patch(id, { input, name: file.name, status: file.name });
+    } catch (error) {
+      if (token === epoch.current)
+        patch(id, {
+          input: undefined,
+          name: undefined,
+          error: "Could not parse JSON. Check file size and syntax.",
+        });
+    }
+  }
+  // Keep agent output when the inspector is closed. Edits invalidate pending reviews.
+  async function review(id: string, body: unknown) {
+    const key = JSON.stringify(body);
+    const pending = { key, pending: true };
+    set((all) => ({ ...all, [id]: { ...all[id], review: pending } }));
+    let answer: string;
+    try {
+      answer = (await request("review", body)).summary;
+    } catch (e) {
+      answer = String(e);
+    }
+    set((all) =>
+      all[id]?.review !== pending
+        ? all
+        : {
+            ...all,
+            [id]: { ...all[id], review: { key, answer, pending: false } },
+          },
+    );
+  }
+  async function deliver(node: Block) {
+    const { id } = node;
+    const prepared = records[id];
+    if (prepared?.output === undefined || prepared.response || busy) return;
+    const token = ++epoch.current;
+    setBusy(id);
+    try {
+      const response = await request("destination", {
+        confirm: true,
+        resource: prepared.output,
+      });
+      if (token === epoch.current)
+        set((all) => ({
+          ...all,
+          [id]: { ...prepared, response: response.status, status: "Sent" },
+        }));
+    } catch (e) {
+      if (token === epoch.current)
+        patch(id, {
+          error: "Delivery failed. Verify the destination before retrying.",
+        });
+    } finally {
+      if (token === epoch.current) setBusy("");
+    }
+  }
+  async function run(end: Block) {
+    if (loop.session?.running) return;
+    const token = ++epoch.current;
+    let current = end;
+    const chain: Block[] = [];
+    try {
+      while (true) {
+        if (chain.includes(current))
+          throw new Error("Remove the cycle before running this pipeline.");
+        chain.unshift(current);
+        if (["input", "directory"].includes(current.data.kind)) break;
+        if (incoming(current.id).length !== 1)
+          throw new Error("Connect exactly one data source.");
+        current = parent(current.id)!;
+      }
+      if (
+        chain[0].data.kind === "directory" &&
+        records[chain[0].id]?.input === undefined &&
+        chain[1]?.data.kind === "summary"
+      ) {
+        edit(chain[1].id);
+        return;
+      }
+      // A new execution may produce different IDs or timestamps. Invalidate old downstream previews.
+      const stale = new Set(chain.map((n) => n.id));
+      stale.forEach((id) =>
+        edges
+          .filter((e) => e.source === id)
+          .forEach((e) => stale.add(e.target)),
+      );
+      set((all) => {
+        const next = { ...all };
+        stale.forEach((id) => {
+          const old = all[id];
+          if (old) next[id] = { ...cleared(old), review: old.review };
+        });
+        return next;
+      });
+      let data: unknown;
+      let report: Report | undefined;
+      let validation: Block | undefined;
+      for (const node of chain) {
+        if (token !== epoch.current) return;
+        current = node;
+        const {
+          id,
+          data: { kind },
+        } = node;
+        const state = records[id] ?? {};
+        const change: RecordState = {};
+        setBusy(id);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (token !== epoch.current) return;
+        const pkg = context(id);
+        if (incoming(id, true).length > 1)
+          throw new Error("Connect one IG package per block.");
+        if (kind === "input" || kind === "directory") {
+          if (state.input === undefined)
+            throw new Error("Load a JSON source to start.");
+          data = state.input;
+          change.status = state.name || "JSON loaded";
+        } else if (kind === "summary") {
+          const info = inventory(data);
+          change.status = info.counts.length
+            ? info.counts.length + " resource types"
+            : info.paths.length + " paths";
+        } else if (kind === "transform") {
+          const pass = state.pass ?? inventory(data).fhir;
+          if (pass) {
+            change.status = "Pass-through";
+          } else {
+            const map = state.map ?? propose(data);
+            if (!map.trim())
+              throw new Error(
+                "No automatic mapping for these fields. Enter FML to continue.",
+              );
+            data = await transform(data, map, pkg?.bytes);
+            change.status = "Mapped";
+          }
+          report = undefined;
+          validation = undefined;
+        } else if (kind === "validate") {
+          if (state.profile && !pkg)
+            throw new Error("Reload the IG or select base R4.");
+          report = await validate(data, pkg?.bytes, state.profile || undefined);
+          validation = node;
+          change.report = report;
+          change.previous = state.report ?? state.previous;
+          change.status = report.valid
+            ? "Passed · " + report.checked + " checked"
+            : "Failed · " + report.issues.length + " issues";
+        } else if (kind === "server") {
+          if (!report || !validation)
+            throw new Error("Connect validation before sending.");
+          if (!report.valid) {
+            edit(validation.id);
+            return;
+          }
+          change.status = "Ready to send";
+          if (Array.isArray(data))
+            throw new Error("Send one resource or a collection Bundle.");
+        } else change.status = "Ready";
+        if (token !== epoch.current) return;
+        const output = data;
+        set((all) => ({
+          ...all,
+          [id]: {
+            ...all[id],
+            error: undefined,
+            response: undefined,
+            output,
+            ...change,
+          },
+        }));
+      }
+      if (token === epoch.current)
+        edit(report && !report.valid ? validation?.id : end.id);
+    } catch (e) {
+      if (token !== epoch.current) return;
+      const id = current.id;
+      patch(id, { error: e instanceof Error ? e.message : String(e) });
+      edit(id);
+    } finally {
+      if (token === epoch.current) setBusy("");
+    }
+  }
+  return {
+    loop,
+    records,
+    busy:
+      busy || (loop.session?.running ? loop.session.steps.at(-1)?.node : ""),
+    parent,
+    context,
+    patch,
+    reset,
+    run,
+    review,
+    deliver,
+    upstream,
+    dropFile,
+  };
+}
+export type Runtime = ReturnType<typeof useRuntime>;
