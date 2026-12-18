@@ -338,7 +338,10 @@ function Studio() {
           {saved && <Check size={15} />}
           {sources ? "Session only" : saved ? "Layout saved" : "Not saved"}
         </span>
-        <a href="?mcp" target="_blank" rel="noopener" title="Live MCP setup">MCP</a>
+        <div className="demo-links">
+          {!profiles && <a href="?profiles&live&compare" target="_blank" rel="noopener" className="minor">Observation demo</a>}
+          <a href="?mcp" target="_blank" rel="noopener" title="Live MCP setup">MCP setup</a>
+        </div>
         {sources ? (
           <a href="/">Editor</a>
         ) : (

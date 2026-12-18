@@ -42,6 +42,101 @@ function candidate(draft: Policy, reverse: boolean, mode: Policy["mode"]) {
     rules: draft.rules.map((r) => (r.group === "specific" ? order[i++] : r)),
   };
 }
+function Compare({
+  policy,
+  input,
+  disabled,
+  select,
+}: {
+  policy: Policy;
+  input: unknown;
+  disabled?: boolean;
+  select: (p: Preview) => void;
+}) {
+  const [running, start] = useState(
+    new URLSearchParams(location.search).has("compare")
+  );
+  const [rows, set] = useState<Preview[]>([]);
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    set([]);
+    fail(false);
+    if (!running || disabled || input == null) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        for (const [mode, reverse] of [
+          ["unique", false],
+          ["first", false],
+          ["first", true],
+          ["collect", false],
+        ] as const) {
+          if (cancelled) return;
+          const next = candidate(policy, reverse, mode);
+          const result = await checkProfiles(input, next);
+          if (cancelled) return;
+          set((prev) => [
+            ...prev,
+            { draft: policy, policy: next, input, result },
+          ]);
+        }
+      } catch {
+        if (!cancelled) fail(true);
+      }
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [running, policy, input, disabled]);
+  return (
+    <>
+      <div>
+        <button
+          className="minor"
+          disabled={disabled || input == null}
+          onClick={() => start(!running)}
+        >
+          {running ? "Hide comparison" : "Compare 4 policies"}
+        </button>
+        {running && (
+          <span>
+            {error
+              ? "Check the conditions and IGs"
+              : rows.length < 4
+              ? "Validating locally… " + rows.length + "/4"
+              : "Local comparison · select a policy to preview"}
+          </span>
+        )}
+      </div>
+      {running && (
+        <div className="compare-grid">
+          {rows.map((v, i) => (
+            <button key={i} disabled={disabled} onClick={() => select(v)}>
+              <b>
+                {v.policy.mode === "first"
+                  ? "First · " +
+                    (v.policy.rules.find(
+                      (r) => r.enabled && r.group === "specific"
+                    )?.label || "—")
+                  : v.policy.mode === "unique"
+                  ? "Unique"
+                  : "Collect"}
+              </b>
+              <span>
+                {v.result.assignments} assigned · {v.result.profileFailed}{" "}
+                failed IG
+              </span>
+              <span>
+                Conflicts {v.result.conflicts} · Unmatched {v.result.unmatched}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 export function LiveDecisions(props: Props) {
   const { policy, input, onChange, disabled } = props;
   const [code, setCode] = useState(""),
@@ -251,6 +346,14 @@ export function LiveDecisions(props: Props) {
         )}
         {status && <span role="status">{status}</span>}
       </div>
+      {!token && !lines.length && (
+        <Compare
+          policy={policy}
+          input={input}
+          disabled={disabled}
+          select={show}
+        />
+      )}
       {!!lines.length && (
         <div className="live-trace" aria-live="polite">
           {lines.map((line, i) => (

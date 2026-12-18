@@ -37,3 +37,25 @@
 .live-decisions button:disabled {
   opacity: 0.5;
 }
+.live-decisions > .compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+.live-decisions .compare-grid button {
+  display: grid;
+  justify-content: start;
+  text-align: left;
+  gap: 3px;
+  border: 1px solid #d9ddf3;
+  background: white;
+  padding: 8px 12px;
+  color: #455073;
+}
+.live-decisions .compare-grid b {
+  color: #41348e;
+}
+.live-decisions .compare-grid button:hover {
+  border-color: var(--purple);
+  background: #faf9ff;
+}
