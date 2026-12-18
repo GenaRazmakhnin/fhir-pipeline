@@ -1,6 +1,7 @@
+import { StudioBar } from "./StudioBar";
 import { useState, useEffect } from "react";
 import { request } from "./inventory";
-import { Layers, Server } from "lucide-react";
+import { Server } from "lucide-react";
 import "./mcpSetup.css";
 export type Connection = { id: string; name: string; url: string };
 function Target({ target }: { target: Connection }) {
@@ -51,15 +52,7 @@ export function Connections() {
   }, []);
   return (
     <div className="ms">
-      <header>
-        <a className="brand" href="/">
-          <span>
-            <Layers size={21} />
-          </span>
-          Pipeline Studio
-        </a>
-        <a href="/">Projects</a>
-      </header>
+      <StudioBar active="Settings" />
       <article>
         <small>SETTINGS</small>
         <h1>Connections</h1>

@@ -49,7 +49,7 @@ export function Builder({
   }
   return (
     <>
-      <button onClick={open}>
+      <button onClick={open} title="Auto-build">
         <WandSparkles />
         Auto-build
       </button>

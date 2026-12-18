@@ -1,3 +1,4 @@
+import { StudioBar, projectLink, reportTab } from "./StudioBar";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowRight,
@@ -5,8 +6,6 @@ import {
   ChevronRight,
   FolderOpen,
   FolderPlus,
-  Layers,
-  Settings2,
   Play,
   History,
   FileSearch,
@@ -209,26 +208,7 @@ export function Projects() {
   }
   return (
     <div className="ps">
-      <div className="ps-top">
-        <a className="ps-logo" href="/">
-          <i>
-            <Layers size={19} />
-          </i>
-          Pipeline Studio
-        </a>
-        <a href="/" aria-current="page">
-          <FolderOpen />
-          Projects
-        </a>
-        <a href="?editor">
-          <Workflow />
-          Editor
-        </a>
-        <a className="ps-settings" href="?settings">
-          <Settings2 />
-          Settings
-        </a>
-      </div>
+      <StudioBar project={p} active={p ? reportTab : "Projects"} />
       <article>
         {(error || actionError) && <p role="alert">{error || actionError}</p>}
         {!data ? (
@@ -361,7 +341,7 @@ export function Projects() {
   );
 }
 function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
-  const [tab, go] = useState("Overview"),
+  const tab = reportTab,
     [focus, inspect] = useState<string>(),
     [report, set] = useState<Snapshot>(),
     [error, fail] = useState(""),
@@ -453,19 +433,6 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
   );
   return (
     <>
-      <nav>
-        {["Overview", "Files", "Runs", "Versions"].map((t) => (
-          <button key={t} aria-pressed={t === tab} onClick={() => go(t)}>
-            {t === "Runs" && <History />}
-            {t}
-            {t === "Runs" ? " · " + runs.length : ""}
-          </button>
-        ))}
-        <a href={"?editor&project=" + project.id}>
-          <Workflow />
-          Pipeline <ArrowUpRight />
-        </a>
-      </nav>
       {error && <p role="alert">{error}</p>}
       {tab === "Versions" ? (
         <>
@@ -617,7 +584,12 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                 </section>
               </div>
               <div className="ps-row ps-meta">
-                <button className="minor" onClick={() => go("Files")}>
+                <button
+                  className="minor"
+                  onClick={() =>
+                    location.assign(projectLink(project.id, "Files"))
+                  }
+                >
                   <Files />
                   Inspect files & coverage <ArrowRight />
                 </button>

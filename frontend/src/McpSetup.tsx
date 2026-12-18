@@ -1,6 +1,6 @@
+import { StudioBar } from "./StudioBar";
 import { useEffect, useState } from "react";
 import {
-  Layers,
   ArrowRight,
   Copy,
   RefreshCw,
@@ -63,17 +63,7 @@ export function McpSetup() {
   }, []);
   return (
     <div className="ms">
-      <header>
-        <a className="brand" href="/">
-          <span>
-            <Layers size={21} />
-          </span>
-          FHIR Pipeline
-        </a>
-        <a href="?editor">
-          Editor <ArrowRight size={16} />
-        </a>
-      </header>
+      <StudioBar active="Settings" />
       <article>
         <div className="ms-row">
           <div>

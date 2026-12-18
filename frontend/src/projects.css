@@ -14,10 +14,8 @@
   flex: none;
   color: inherit;
 }
-.ps-top,
 .ps-row,
 .ps-links,
-.ps nav,
 .ps-item,
 .ps-list > a,
 .ps-progress,
@@ -26,31 +24,6 @@
   display: flex;
   align-items: center;
   gap: 12px;
-}
-.ps-top {
-  background: white;
-  border-bottom: 1px solid var(--stroke);
-  padding: 0 4vw;
-  height: 64px;
-  font-weight: 550;
-  gap: 16px;
-  overflow: auto;
-}
-.ps-top > a,
-.ps nav a,
-.ps nav button {
-  font-size: 13px;
-  white-space: nowrap;
-  color: var(--ink);
-  font-weight: 550;
-}
-.ps-top .ps-logo {
-  font-size: 16px;
-  font-weight: 680;
-  letter-spacing: -0.5px;
-  padding-left: 0;
-  margin-right: 16px;
-  color: #192238;
 }
 .ps i {
   font-style: normal;
@@ -63,20 +36,9 @@
   height: 38px;
   flex-shrink: 0;
 }
-.ps-logo i {
-  background: var(--brand);
-  color: white;
-  width: 32px;
-  height: 32px;
-}
-.ps-top [aria-current],
 .ps a:hover,
 .ps .ps-crumb {
   color: var(--brand);
-}
-.ps-settings,
-.ps nav a {
-  margin-left: auto;
 }
 .ps article {
   width: min(1100px, 92vw);
@@ -256,26 +218,14 @@
 .ps [role="alert"] {
   color: #a43841;
 }
+.ps article > .ps-row {
+  margin-bottom: 20px;
+}
 .ps .ps-crumb {
   justify-content: flex-start;
   width: fit-content;
   padding: 0;
   margin-bottom: 10px;
-}
-.ps nav {
-  margin-top: 18px;
-  border-bottom: 1px solid var(--stroke);
-  gap: 22px;
-}
-.ps nav button {
-  padding: 12px 0;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-}
-.ps nav button[aria-pressed="true"] {
-  border-color: var(--brand);
-  color: var(--brand);
 }
 .ps-meta {
   margin: 16px 0;
@@ -339,14 +289,6 @@
   .ps-stats > div {
     padding: 0 10px;
   }
-  .ps-top,
-  .ps nav {
-    gap: 6px;
-  }
-  .ps .ps-logo {
-    margin: 0;
-    font-size: 14px;
-  }
   .ps-item,
   .ps-list > a {
     flex-wrap: wrap;
@@ -354,12 +296,6 @@
   }
   .ps article {
     padding-top: 24px;
-  }
-  .ps nav {
-    overflow: auto;
-  }
-  .ps-item > div {
-    min-width: 120px;
   }
 }
 .ps-replay {
@@ -376,33 +312,4 @@
   background: white;
   color: inherit;
   font: inherit;
-}
-@media (max-width: 500px) {
-  .ps-top {
-    padding: 0 10px;
-    justify-content: space-between;
-  }
-  .ps-top > a {
-    padding: 5px;
-    font-size: 12px;
-  }
-  .ps-top > a:not(.ps-logo) svg {
-    display: none;
-  }
-  .ps-top .ps-logo {
-    font-size: 13px;
-  }
-  .ps-settings {
-    margin-left: 0;
-  }
-  .ps nav {
-    gap: 9px;
-  }
-  .ps nav a,
-  .ps nav button {
-    font-size: 12px;
-  }
-  .ps nav svg:first-child {
-    display: none;
-  }
 }

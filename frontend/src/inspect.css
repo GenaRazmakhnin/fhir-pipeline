@@ -325,7 +325,7 @@ header .export:hover {
 @media (max-width: 850px) {
   .inspector {
     position: absolute;
-    inset: 67px 0 0 auto;
+    inset: 0 0 0 auto;
     width: min(100%, 460px);
     z-index: 11;
   }

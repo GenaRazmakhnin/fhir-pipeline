@@ -108,6 +108,7 @@ export async function openProject(id: string, q: URLSearchParams) {
   }
   return {
     id,
+    name: project.name as string,
     get,
     graph,
     settings,

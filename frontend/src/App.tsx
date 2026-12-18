@@ -1,3 +1,4 @@
+import { StudioBar } from "./StudioBar";
 import { Connections } from "./Connections";
 import { Projects } from "./Projects";
 import { openProject, type OpenProject } from "./projectEditor";
@@ -26,12 +27,10 @@ import {
 } from "@xyflow/react";
 import {
   Boxes,
-  ChevronRight,
   Check,
   Download,
   Focus,
   GripVertical,
-  Layers,
   Minus,
   PanelLeft,
   Pencil,
@@ -204,7 +203,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   const canvas = useRef<HTMLElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const { nodes, edges } = graph;
-  const rt = useRuntime(graph, edit,workspace?.get);
+  const rt = useRuntime(graph, edit, workspace?.get);
   useEffect(() => {
     if (!workspace) return;
     if (workspace.frozen) rt.restore(workspace.settings);
@@ -213,19 +212,50 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
     if (workspace.report && summary)
       rt.scan.loadReport(summary.id, workspace.report);
   }, [workspace]);
+  // Compare on navigation only. Packing large IG archives on every keystroke is expensive.
+  const checkpoint = useRef<{
+    layout: string;
+    settings: string;
+    frozen: boolean;
+  } | null>(null);
+  useEffect(() => {
+    if (!workspace) return;
+    const guard = (event: BeforeUnloadEvent) => {
+      const baseline = checkpoint.current;
+      try {
+        if (
+          snapshot(graph) === (baseline?.layout ?? snapshot(workspace.graph)) &&
+          rt.frozen === (baseline?.frozen ?? workspace.frozen) &&
+          serializeFrozen(graph, rt.records) ===
+            (baseline?.settings ??
+              serializeFrozen(workspace.graph, workspace.settings))
+        )
+          return;
+      } catch {
+        /* Preserve edits even when the draft is incomplete. */
+      }
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener("beforeunload", guard);
+    return () => window.removeEventListener("beforeunload", guard);
+  }, [workspace, graph, rt.records, rt.frozen]);
   async function saveProject() {
     if (!workspace) return;
     store(true);
     try {
+      const layout = snapshot(graph);
+      const settings = serializeFrozen(graph, rt.records);
       const { revision } = await request(
         "projects/" + workspace.id + "/workflow",
         {
           revision: rev,
-          graph: JSON.parse(snapshot(graph)),
-          settings: serializeFrozen(graph, rt.records),
+          graph: JSON.parse(layout),
+          settings,
           frozen: rt.frozen,
         }
       );
+      checkpoint.current = { layout, settings, frozen: rt.frozen };
       setRev(revision);
       version(revision);
     } catch (e) {
@@ -347,18 +377,11 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
 
   return (
     <div className="studio">
-      <header>
-        <a
-          href={workspace ? "?project=" + workspace.id : "/"}
-          className="brand"
-          title="Back to projects"
-        >
-          <span>
-            <Layers size={21} />
-          </span>
-          {workspace ? "Project" : "Projects"}
-        </a>
-        <ChevronRight className="separator" size={16} />
+      <StudioBar
+        project={workspace}
+        active={workspace ? "Pipeline" : "Editor"}
+      />
+      <header className={workspace ? "project-tools" : undefined}>
         <input
           className="title"
           aria-label="Pipeline name"
@@ -402,8 +425,8 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
             {sources ? "Session only" : saved ? "Layout saved" : "Not saved"}
           </span>
         )}
-        <div className="demo-links">
-          {!workspace && !profiles && (
+        {!workspace && !profiles && (
+          <div className="demo-links">
             <a
               href="?profiles&live&compare"
               target="_blank"
@@ -412,17 +435,9 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
             >
               Observation demo
             </a>
-          )}
-          <a
-            href="?settings"
-            target="_blank"
-            rel="noopener"
-            title="Connections & MCP"
-          >
-            Settings
-          </a>
-        </div>
-        {sources ? (
+          </div>
+        )}
+        {workspace ? null : sources ? (
           <a href="?editor">Editor</a>
         ) : (
           <a href="?sources" target="_blank" rel="noopener">
@@ -534,7 +549,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
           </a>
         )}
         <button
-          className="minor"
+          className="minor run-pipeline"
           disabled={
             building ||
             !!rt.busy ||
