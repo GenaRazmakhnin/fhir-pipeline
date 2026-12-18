@@ -2,8 +2,8 @@
 //! report atomically, so a failing scan never replaces the last good snapshot.
 mod acceptance;
 mod assembly;
-pub(crate) mod profiles;
 mod delivery;
+pub(crate) mod profiles;
 use crate::native;
 use crate::sources::{FileInfo, Root, Source};
 use axum::{
@@ -95,6 +95,7 @@ async fn open(dir: PathBuf) -> io::Result<SqlitePool> {
         include_str!("../migrations/005.sql"),
         include_str!("../migrations/006.sql"),
         include_str!("../migrations/007.sql"),
+        include_str!("../migrations/008.sql"),
     ];
     if version > steps.len() as i64 {
         return Err(io::Error::other(
@@ -150,6 +151,7 @@ fn routes(state: Studio) -> Router {
             post(delivery::deliver),
         )
         .route("/api/projects/{id}/versions", get(versions))
+        .route("/api/projects/{id}/validate", post(validate_saved))
         .route(
             "/api/projects/{id}/broadcasts/{trace}/freeze",
             get(acceptance::status).post(acceptance::freeze),
@@ -164,6 +166,8 @@ fn routes(state: Studio) -> Router {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewProject {
+    #[serde(default, rename = "fhirVersion")]
+    version: native::Version,
     name: String,
     #[serde(default)]
     folder: String,
@@ -191,10 +195,10 @@ async fn create(State(s): State<Studio>, Json(args): Json<NewProject>) -> Result
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(internal)?;
     let id = format!("{:032x}", u128::from_le_bytes(random));
-    let id:String=sqlx::query_scalar("INSERT INTO projects(id,name,folder,root_hash) VALUES(?,?,?,?) ON CONFLICT(name,folder,root_hash) DO UPDATE SET name=excluded.name RETURNING id")
- .bind(id).bind(name).bind(&folder).bind(key).fetch_one(&s.db).await.map_err(internal)?;
+    let id:String=sqlx::query_scalar("INSERT INTO projects(id,name,folder,root_hash,fhir_version) VALUES(?,?,?,?,?) ON CONFLICT(name,folder,root_hash) DO UPDATE SET name=excluded.name WHERE fhir_version=excluded.fhir_version RETURNING id")
+ .bind(id).bind(name).bind(&folder).bind(key).bind(args.version.label()).fetch_optional(&s.db).await.map_err(internal)?.ok_or_else(||error(StatusCode::CONFLICT,"This project uses a different FHIR version. Choose a new name."))?;
     Ok(Json(
-        json!({"id":id,"name":name,"folder":folder,"files":count}),
+        json!({"id":id,"fhirVersion":args.version,"name":name,"folder":folder,"files":count}),
     ))
 }
 fn run_info(row: &sqlx::sqlite::SqliteRow) -> Value {
@@ -204,8 +208,8 @@ fn run_info(row: &sqlx::sqlite::SqliteRow) -> Value {
     json!({"id":row.get::<i64,_>("id"),"started":row.get::<String,_>("started"),"ended":row.get::<Option<String>,_>("ended"),"status":row.get::<String,_>("status"),"origin":row.get::<String,_>("origin"),"done":row.get::<i64,_>("done"),"total":row.get::<i64,_>("total"),"message":row.get::<Option<String>,_>("message"),"summary":decode(row,"summary")})
 }
 async fn list(State(s): State<Studio>) -> Result {
-    let rows=sqlx::query("SELECT p.id AS pid,p.name,p.folder,p.root_hash,p.created,a.id,a.status,a.started,a.ended,a.done,a.total,a.origin,a.summary,a.message FROM projects p LEFT JOIN assessments a ON a.id=(SELECT max(id) FROM assessments WHERE project=p.id) ORDER BY COALESCE(a.started,p.created) DESC").fetch_all(&s.db).await.map_err(internal)?;
-    let projects=rows.iter().map(|r|json!({"id":r.get::<String,_>("pid"),"name":r.get::<String,_>("name"),"folder":r.get::<String,_>("folder"),"created":r.get::<String,_>("created"),"available":s.source.as_ref().is_some_and(|x|x.key==r.get::<String,_>("root_hash")),"latest":run_info(r)})).collect::<Vec<_>>();
+    let rows=sqlx::query("SELECT p.id AS pid,p.fhir_version,p.name,p.folder,p.root_hash,p.created,a.id,a.status,a.started,a.ended,a.done,a.total,a.origin,a.summary,a.message FROM projects p LEFT JOIN assessments a ON a.id=(SELECT max(id) FROM assessments WHERE project=p.id) ORDER BY COALESCE(a.started,p.created) DESC").fetch_all(&s.db).await.map_err(internal)?;
+    let projects=rows.iter().map(|r|json!({"fhirVersion":r.get::<String,_>("fhir_version"),"id":r.get::<String,_>("pid"),"name":r.get::<String,_>("name"),"folder":r.get::<String,_>("folder"),"created":r.get::<String,_>("created"),"available":s.source.as_ref().is_some_and(|x|x.key==r.get::<String,_>("root_hash")),"latest":run_info(r)})).collect::<Vec<_>>();
     Ok(Json(
         json!({"projects":projects,"configured":s.source.is_some()}),
     ))
@@ -238,11 +242,13 @@ async fn cancel(
 }
 #[derive(Deserialize)]
 struct Start {
+    #[serde(default)]
+    validate: bool,
     origin: Option<String>,
 }
 async fn start(State(s): State<Studio>, Path(id): Path<String>, Json(args): Json<Start>) -> Result {
     let root = s.source.clone().ok_or_else(conflict)?;
-    let row = sqlx::query("SELECT root_hash,folder FROM projects WHERE id=?")
+    let row = sqlx::query("SELECT root_hash,folder,fhir_version FROM projects WHERE id=?")
         .bind(&id)
         .fetch_optional(&s.db)
         .await
@@ -256,6 +262,8 @@ async fn start(State(s): State<Studio>, Path(id): Path<String>, Json(args): Json
     } else {
         "studio"
     };
+    let version: native::Version =
+        serde_json::from_value(json!(row.get::<String, _>("fhir_version"))).map_err(internal)?;
     let folder = row.get::<String, _>("folder");
     let run: i64 = sqlx::query_scalar(
         "INSERT INTO assessments(project,status,origin) VALUES(?,'queued',?) RETURNING id",
@@ -277,8 +285,11 @@ async fn start(State(s): State<Studio>, Path(id): Path<String>, Json(args): Json
         let Ok(_permit) = s.workers.acquire().await else {
             return;
         };
-        let outcome =
-            tokio::time::timeout(Duration::from_secs(900), execute(&s.db, root, folder, run)).await;
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(900),
+            execute(&s.db, root, folder, run, version, args.validate),
+        )
+        .await;
         if !matches!(outcome, Ok(Ok(()))) {
             let _=sqlx::query("UPDATE assessments SET status='failed',ended=strftime('%Y-%m-%dT%H:%M:%fZ','now'),message='Analysis interrupted. Check source access and server limits.' WHERE id=? AND status IN ('queued','running')").bind(run).execute(&s.db).await;
         }
@@ -288,7 +299,14 @@ async fn start(State(s): State<Studio>, Path(id): Path<String>, Json(args): Json
 fn empty(file: &FileInfo, message: &str) -> Value {
     json!({"path":file.path,"size":file.size,"kind":if message.starts_with("Skipped"){"Skipped"}else{"Unreadable"},"problem":message,"records":0,"checked":0,"affected":0,"errors":0,"warnings":0,"groups":[],"findings":[]})
 }
-async fn execute(db: &SqlitePool, root: Arc<Root>, folder: String, run: i64) -> Result<()> {
+async fn execute(
+    db: &SqlitePool,
+    root: Arc<Root>,
+    folder: String,
+    run: i64,
+    version: native::Version,
+    validate: bool,
+) -> Result<()> {
     let folder_copy = folder.clone();
     let source = root.clone();
     let files = spawn_blocking(move || source.scan(&folder_copy))
@@ -327,10 +345,9 @@ async fn execute(db: &SqlitePool, root: Arc<Root>, folder: String, run: i64) -> 
                 let path = file.path.clone();
                 let value = spawn_blocking(move || {
                     let input = native::parse(&path, &bytes)?;
-                    tokio::runtime::Handle::current().block_on(native::assess(
-                        &path,
-                        bytes.len(),
-                        &input,
+                    tokio::runtime::Handle::current().block_on(native::VERSION.scope(
+                        version,
+                        native::inspect(&path, bytes.len(), &input, validate),
                     ))
                 })
                 .await;
@@ -360,9 +377,8 @@ async fn execute(db: &SqlitePool, root: Arc<Root>, folder: String, run: i64) -> 
         }
     }
     let sum = |key: &str| entries.iter().filter_map(|e| e[key].as_u64()).sum::<u64>();
-    let summary = json!({"files":entries.len(),"checked":sum("checked"),"records":sum("records"),"affected":sum("affected"),"errors":sum("errors"),"warnings":sum("warnings"),"problems":entries.iter().filter(|e|e["problem"].is_string()).count()});
-    let report =
-        json!({"directory":if folder.is_empty(){"Server root"}else{&folder},"files":entries});
+    let summary = json!({"validated":validate,"fhirVersion":version,"files":entries.len(),"checked":sum("checked"),"records":sum("records"),"affected":sum("affected"),"errors":sum("errors"),"warnings":sum("warnings"),"problems":entries.iter().filter(|e|e["problem"].is_string()).count()});
+    let report = json!({"validated":validate,"fhirVersion":version,"directory":if folder.is_empty(){"Server root"}else{&folder},"files":entries});
     sqlx::query("UPDATE assessments SET summary=?,report=?,status='complete',done=total,ended=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=? AND status='running'").bind(summary.to_string()).bind(report.to_string()).bind(run).execute(db).await.map_err(internal)?;
     Ok(())
 }
@@ -413,9 +429,9 @@ async fn workflow(
     axum::extract::Query(v): axum::extract::Query<Version>,
 ) -> Result {
     let r=sqlx::query("SELECT revision,graph,settings,frozen,
-    (SELECT json_object('snapshot',b.snapshot,'file',json_extract(b.frame,'$.file'),'routing',json_extract(b.frame,'$.routing'))
+    (SELECT json_object('snapshot',b.snapshot,'file',json_extract(b.frame,'$.file'),'routing',json(COALESCE(json_extract(b.frame,'$.outputValidation'),json_extract(b.frame,'$.routing'))))
       FROM broadcasts b WHERE b.project=workflows.project AND b.revision=workflows.revision
-      AND json_extract(b.frame,'$.routing.resources') IS NOT NULL ORDER BY b.seq DESC LIMIT 1) AS validation,
+      AND json_extract(b.frame,'$.draft') IS NULL AND (json_extract(b.frame,'$.outputValidation.base') IS NOT NULL OR json_extract(b.frame,'$.routing.resources') IS NOT NULL) ORDER BY b.seq DESC LIMIT 1) AS validation,
     (SELECT max(revision) FROM workflows WHERE project=?) AS head FROM workflows WHERE project=? AND (? IS NULL OR revision=?) ORDER BY revision DESC LIMIT 1").bind(&id).bind(id).bind(v.revision).bind(v.revision).fetch_optional(&s.db).await.map_err(internal)?;
     if let Some(row) = r {
         Ok(Json(
@@ -478,6 +494,38 @@ async fn executions(State(s): State<Studio>, Path(id): Path<String>) -> Result {
 }
 
 // Keep CPU-heavy validation off the HTTP executor. FML futures may be !Send.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ValidateSaved {
+    revision: i64,
+    snapshot: i64,
+    file: usize,
+}
+// Only saved settings and hash-verified files. No request-supplied FML, URL or delivery.
+async fn validate_saved(
+    State(s): State<Studio>,
+    Path(id): Path<String>,
+    Json(args): Json<ValidateSaved>,
+) -> Result {
+    let result=s.preview(json!({"project":id,"revision":args.revision,"snapshot":args.snapshot,"file":args.file,"paceMs":0})).await?;
+    let row = sqlx::query("SELECT frame FROM broadcasts WHERE project=? AND id=?")
+        .bind(&id)
+        .bind(result["id"].as_str())
+        .fetch_one(&s.db)
+        .await
+        .map_err(internal)?;
+    let frame = decode(&row, "frame");
+    if !frame["outputValidation"].is_object() {
+        return Err(error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Validation stopped. Check the source binding, FML and IG dependencies in agent history.",
+        ));
+    }
+    Ok(Json(
+        json!({"trace":result["id"],"validation":frame["outputValidation"]}),
+    ))
+}
+
 async fn execute_graph(
     row: sqlx::sqlite::SqliteRow,
     path: String,
@@ -485,13 +533,24 @@ async fn execute_graph(
     mut trace: native::Trace,
 ) -> Result<(Value, Value)> {
     spawn_blocking(move || {
+        let version = native::Version::from_report(&decode(&row, "report")).map_err(internal)?;
         let graph = decode(&row, "graph");
         let settings = row.get::<String, _>("settings");
         tokio::runtime::Handle::current().block_on(async move {
             let mut output = Value::Null;
             let result = tokio::time::timeout(
                 Duration::from_secs(180),
-                native::run_captured(&graph, &settings, &path, &content, &mut trace, &mut output),
+                native::VERSION.scope(
+                    version,
+                    native::run_captured(
+                        &graph,
+                        &settings,
+                        &path,
+                        &content,
+                        &mut trace,
+                        &mut output,
+                    ),
+                ),
             )
             .await
             .ok()
@@ -595,6 +654,7 @@ mod tests {
         let Json(project) = create(
             State(s.clone()),
             Json(NewProject {
+                version: native::Version::R4,
                 name: "demo".into(),
                 folder: "batch".into(),
             }),
@@ -606,7 +666,10 @@ mod tests {
         let Json(queued) = start(
             State(s.clone()),
             Path(id.clone()),
-            Json(Start { origin: None }),
+            Json(Start {
+                origin: None,
+                validate: false,
+            }),
         )
         .await
         .unwrap();

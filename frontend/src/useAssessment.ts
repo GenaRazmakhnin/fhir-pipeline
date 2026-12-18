@@ -54,7 +54,7 @@ export function useAssessment(reader?: ReturnType<typeof localReader>) {
           if (!c.signal.aborted)
             set({ id, running: true, done, total, file, files: [...files] });
         },
-        c.signal
+        c.signal, false
       );
       if (!c.signal.aborted)
         set({

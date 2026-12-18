@@ -88,6 +88,7 @@ pub(super) async fn freeze(
             },
         )?;
     let root = s.source.clone().ok_or_else(conflict)?;
+    let version = native::Version::from_report(&report).map_err(internal)?;
     for index in indices {
         let (path, bytes) = verified_file(root.clone(), &row, index).await?;
         let graph = graph.clone();
@@ -96,12 +97,15 @@ pub(super) async fn freeze(
             tokio::runtime::Handle::current().block_on(async move {
                 tokio::time::timeout(
                     Duration::from_secs(180),
-                    native::run(
-                        &graph,
-                        &settings,
-                        &path,
-                        &bytes,
-                        &mut native::Trace::default(),
+                    native::VERSION.scope(
+                        version,
+                        native::run(
+                            &graph,
+                            &settings,
+                            &path,
+                            &bytes,
+                            &mut native::Trace::default(),
+                        ),
                     ),
                 )
                 .await

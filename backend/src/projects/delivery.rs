@@ -50,6 +50,14 @@ pub(super) async fn deliver(
     .await
     .map_err(internal)?
     .ok_or_else(rerun)?;
+    if native::Version::from_report(&decode(&row, "report")).map_err(internal)?
+        != native::Version::R4
+    {
+        return Err(error(
+            StatusCode::CONFLICT,
+            "The demo destination requires FHIR R4.",
+        ));
+    }
     let index = decode(&row, "frame")["file"].as_u64().ok_or_else(rerun)? as usize;
     let hash = row.get::<String, _>("output_hash");
     let (path, bytes) = verified_file(s.source.ok_or_else(conflict)?, &row, index).await?;

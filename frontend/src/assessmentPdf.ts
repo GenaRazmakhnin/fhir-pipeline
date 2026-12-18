@@ -125,7 +125,7 @@ export async function reportPdf(
   const stats: [string, number, string][] = [
     ["Files", files.length, accent],
     ["Input records", sum("records"), navy],
-    ["Errors", sum("errors"), sum("errors") ? red : green],
+    report.validated === false ? ["Unreadable", files.filter(f=>f.problem).length, navy] : ["Errors", sum("errors"), sum("errors") ? red : green],
     ["Warnings", sum("warnings"), navy],
   ];
   stats.forEach(([title, n, c], i) => {
@@ -142,22 +142,22 @@ export async function reportPdf(
     files.length
       ? "Files flagged for review • " +
           num(files.filter((f) => f.problem || f.errors || f.warnings).length) +
-          "     /     FHIR R4 checks • " +
+          (report.validated === false ? "     /     Structure only. FHIR validation has not run." : "     /     FHIR " + (report.fhirVersion || "R4") + " checks • " +
           num(sum("checked")) +
           "     /     FHIR resources with errors • " +
           num(sum("affected")) +
-          ". Records count source rows or top-level items. R4 counts include Bundle containers."
+          ". Records count source rows or top-level items. FHIR counts include Bundle containers.")
       : "No source files were available for analysis.",
   );
   if (files.length)
     table(
-      ["File", "Format", "Records", "R4", "Errors", "Warnings", "Status"],
+      ["File", "Format", "Records", report.validated === false ? "Checks" : report.fhirVersion || "R4", "Errors", "Warnings", "Status"],
       files.map((f) => [
         f.path,
         fileFormat(f),
         num(f.records),
         f.checked ? num(f.checked) : "—",
-        num(f.errors),
+        f.checked ? num(f.errors) : "—",
         num(f.warnings),
         states[priority(f)],
       ]),

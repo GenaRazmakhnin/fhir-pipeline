@@ -48,18 +48,23 @@ fn pin(name: &str, archives: &mut Value) -> Result<String> {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Catalog {
+    #[serde(default)]
+    pub fhir_version: native::Version,
     pub package: Option<String>,
     pub resource_type: Option<String>,
     pub offset: Option<usize>,
 }
 pub async fn catalog(p: Catalog) -> Result<Value> {
-    spawn_blocking(move || catalog_local(p))
+    spawn_blocking(move || native::VERSION.sync_scope(p.fhir_version, || catalog_local(p)))
         .await
         .map_err(internal)?
 }
 fn catalog_local(p: Catalog) -> Result<Value> {
     let Some(name) = p.package else {
-        let mut names = BTreeSet::from([CORE.to_string()]);
+        let mut names = BTreeSet::new();
+        if p.fhir_version == native::Version::R4 {
+            names.insert(CORE.to_string());
+        }
         if let Ok(files) = std::fs::read_dir(data_dir().join("igs")) {
             for f in files.flatten() {
                 let s = f.file_name().to_string_lossy().into_owned();
@@ -73,7 +78,7 @@ fn catalog_local(p: Catalog) -> Result<Value> {
     let mut archives = json!({});
     let hash = pin(&name, &mut archives)?;
     let defs = native::package(&hash, &archives, &mut (64 * 1024 * 1024))
-        .map_err(|_| bad("Invalid or oversized R4 package"))?;
+        .map_err(|_| bad("Invalid, incompatible or oversized FHIR package"))?;
     let mut profiles=defs.iter().filter(|d|d["resourceType"]=="StructureDefinition" && d["kind"]=="resource" && d["derivation"]=="constraint" && d["url"].is_string() && p.resource_type.as_ref().is_none_or(|t|d["type"]==**t))
         .map(|d|json!({"type":d["type"],"name":d["name"],"url":d["url"],"base":d["baseDefinition"]})).collect::<Vec<_>>();
     profiles.sort_by_cached_key(|d| d["url"].to_string());
@@ -232,7 +237,8 @@ impl Studio {
             verified_file(self.source.clone().ok_or_else(conflict)?, &row, index).await?;
         let report = decode(&row, "report");
         let file = &report["files"][index];
-        if file["checked"].as_u64().unwrap_or(0) == 0 || file["kind"] == "Mixed" {
+        let version = native::Version::from_report(&report).map_err(internal)?;
+        if !matches!(file["kind"].as_str(), Some("FHIR" | "Bundle")) {
             return Err(bad("Select a FHIR file or Bundle from the assessment."));
         }
         let (graph, encoded) = if p.revision == 0 {
@@ -332,8 +338,17 @@ impl Studio {
                     .to_string();
             Ok((policy, result, encoded))
         };
-        let (policy, preview, encoded) = spawn_blocking(prepare).await.map_err(internal)??;
-        let mut output = json!({"revision":p.revision,"saved":false,"node":id,"base":{"findings":file["findings"],"affected":file["affected"],"checked":file["checked"],"errors":file["errors"],"warnings":file["warnings"]},"profiles":preview,"packages":policy["packages"]});
+        let (policy, mut preview, encoded) =
+            spawn_blocking(move || native::VERSION.sync_scope(version, prepare))
+                .await
+                .map_err(internal)??;
+        let base = preview
+            .as_object_mut()
+            .unwrap()
+            .remove("base")
+            .ok_or_else(missing)?;
+        let file = &base;
+        let mut output = json!({"revision":p.revision,"saved":false,"node":id,"base":{"byType":file["byType"],"fhirVersion":version,"findings":file["findings"],"affected":file["affected"],"checked":file["checked"],"errors":file["errors"],"warnings":file["warnings"]},"profiles":preview,"packages":policy["packages"]});
         if !p.save {
             return Ok(output);
         }
@@ -351,7 +366,7 @@ impl Studio {
         let time = chrono::Utc::now().timestamp_millis();
         let mut steps=graph["nodes"].as_array().ok_or_else(missing)?.iter().map(|n|json!({"node":n["id"],"title":n["data"]["label"],"detail":"Draft block","error":false})).collect::<Vec<_>>();
         steps.push(json!({
-            "node":validate_node, "title":"Input · FHIR R4",
+            "node":validate_node, "title":format!("Input · FHIR {}",version.label()),
             "detail":format!("{} checked · {} errors · {} warnings",file["checked"],file["errors"],file["warnings"]),
             "error":file["errors"]!=0
         }));
@@ -381,7 +396,7 @@ impl Studio {
                 "error":counts["failed"]!=0
             }));
             routes.push(
-                json!({"profile":slug,"assigned":counts["assigned"],"failed":counts["failed"]}),
+                json!({"id":rule["id"],"matched":counts["matched"],"profile":rule["profile"],"expression":rule["expression"],"assigned":counts["assigned"],"failed":counts["failed"]}),
             );
         }
         let resources = &preview["resources"];
@@ -397,11 +412,11 @@ impl Studio {
             "passed"
         };
         steps.push(json!({
-            "node":validate_node, "title":"Input validation · R4 + IG",
-            "detail":format!("{} R4 errors · {} profile and routing errors · {} IG warnings",file["errors"],preview["errors"],preview["warnings"]),
+            "node":validate_node, "title":format!("Input validation · {} + IG",version.label()),
+            "detail":format!("{} base errors · {} profile and routing errors · {} IG warnings",file["errors"],preview["errors"],preview["warnings"]),
             "error":issues
         }));
-        let routing = json!({"node":validate_node,"base":output["base"],"resources":resources,
+        let routing = json!({"node":validate_node,"guides":preview["guides"],"owners":preview["owners"],"base":output["base"],"resources":resources,
             "routes":routes,"findings":preview["findings"],"errors":preview["errors"],"warnings":preview["warnings"]});
         let frame = json!({"id":trace,"project":p.project,"revision":next,"snapshot":p.snapshot,
             "file":index,"path":path,"updated":time,"started":time,"state":state,
@@ -452,6 +467,7 @@ async fn preview_save_and_reuse_pinned_contract() {
 
     assert!(!valid_name("../unsafe.tgz"));
     let catalog = catalog_local(Catalog {
+        fhir_version: native::Version::R4,
         package: Some(CORE.into()),
         resource_type: Some("Patient".into()),
         offset: None,

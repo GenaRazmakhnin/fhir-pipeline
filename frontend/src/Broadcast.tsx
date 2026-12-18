@@ -375,8 +375,8 @@ function Broadcast({
           </small>
           <strong>
             {pending.status === "complete"
-              ? "Analysis complete"
-              : "Analyzing sources · R4 validation"}
+              ? "Source scan complete"
+              : "Scanning source files"}
           </strong>
           <progress
             value={pending.done}
@@ -473,8 +473,9 @@ function Trace({
       return () => cancelAnimationFrame(raf);
     }
   }, [f.assembly, index]);
-  const report = f.outputValidation ?? (f.routing?.resources ? f.routing : undefined);
-  const showReport = !!report && (index === end || (step.node === report.node && step.title.startsWith("Validation ")));
+  const validationResult = f.outputValidation ?? (f.routing?.resources ? f.routing : undefined);
+  const report = validationResult && {...validationResult,source:{path:f.path,snapshot:f.snapshot,revision:f.revision}};
+  const showReport = !!report && (index === end || step.node === report.node);
   const nodes: Block[] = visible.map((node) => {
     const action = trail.find((s) => s.node === node.id);
     const current = node.id === step.node;

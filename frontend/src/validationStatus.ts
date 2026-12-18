@@ -8,8 +8,13 @@ export type Finding = {
 };
 export type ValidationSnapshot = {
   node: string;
+  source?: { path: string; snapshot: number; revision: number };
   output?: boolean;
+  guides?: Record<string, Record<string, [number, number]>>;
+  owners?: Record<string, string>;
   base: {
+    fhirVersion?: string;
+    byType?: Record<string, [number, number]>;
     checked: number;
     affected: number;
     errors: number;
@@ -24,7 +29,15 @@ export type ValidationSnapshot = {
   };
   errors: number;
   warnings: number;
-  routes: { profile: string; assigned: number; failed: number }[];
+  routes: {
+    id?: string;
+    matched?: number;
+    inputAssigned?: number;
+    expression?: string;
+    profile: string;
+    assigned: number;
+    failed: number;
+  }[];
   findings: Finding[];
 };
 
@@ -44,7 +57,9 @@ export function validationBadge({
       (output ? "Output" : "Input") +
       " · " +
       base.errors +
-      " R4 · " +
+      " " +
+      (base.fhirVersion ?? "R4") +
+      " · " +
       errors +
       " IG/routing",
     status: total

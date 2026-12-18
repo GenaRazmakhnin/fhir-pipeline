@@ -17,6 +17,9 @@ import { editorRoute, isSourceView } from "./routes";
 import { Review } from "./Findings";
 import { openProject, type OpenProject } from "./projectEditor";
 import { serializeFrozen } from "./frozen";
+import {ServerValidation} from "./ServerValidation";
+import {ValidationSummary} from "./ValidationSummary";
+import {validationBadge, type ValidationSnapshot} from "./validationStatus";
 import { request } from "./inventory";
 import { FrozenControls } from "./FrozenControls";
 import { Builder, Execution } from "./Workflow";
@@ -892,6 +895,12 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
         {active && (
           <Inspector
             key={active.id}
+            serverCheck={workspace && active.data.kind==="validate" && <ServerValidation
+              workspace={workspace} graph={graph} revision={savedVersion} node={active.id}
+              displayedPath={rt.records[active.id]?.inputValidation?.source?.path}
+              dirty={unsaved} disabled={saving||!!rt.busy}
+              path={rt.ancestors(active.id).find(n=>n.data.kind==="directory")?.data.sourcePath}
+              onResult={inputValidation=>rt.patch(active.id,{inputValidation})}/>}
             contractFocus={contractFocus}
             contractOpen={
               loadedContract &&
@@ -920,6 +929,27 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   );
 }
 
+function ServerCanvas({workspace:w}:{workspace:OpenProject}) {
+  const [result,show]=useState<ValidationSnapshot|undefined>(()=>Object.values(w.settings).find(r=>r.inputValidation)?.inputValidation);
+  const nodes=w.graph.nodes.map(n=>n.id===result?.node && result ? {...n,data:{...n.data,live:validationBadge(result).status,validationTone:validationBadge(result).tone}} : n);
+  return <div className="studio">
+    <header className="project-tools"><strong>FHIR {w.fhirVersion} · Server</strong><AgentActivity project={w.id}/><Link to={"/projects/"+w.id}>Overview</Link></header>
+    <div className="workspace">
+      <div className="stage"><main>
+        <ReactFlow nodes={nodes} edges={w.graph.edges} nodeTypes={nodeTypes} nodesDraggable={false} elementsSelectable={false} nodesConnectable={false} fitView fitViewOptions={fit} minZoom={0.12}>
+          <Background color="#38394d" gap={20} />
+        </ReactFlow>
+      </main></div>
+      <div className="server-results">
+        <strong>Server validation</strong>
+        <p>Configure {w.fhirVersion} pipelines via MCP. Run base validation from Overview.</p>
+        <ServerValidation workspace={w} graph={w.graph} revision={w.revision} displayedPath={result?.source?.path} onResult={show}/>
+        {result&&<ValidationSummary result={result}/>}
+      </div>
+    </div>
+  </div>
+}
+
 function ProjectEditor({ id }: { id: string }) {
   const params = useEditorQuery();
   const [loaded, load] = useState<OpenProject>();
@@ -943,6 +973,7 @@ function ProjectEditor({ id }: { id: string }) {
       clearTimeout(timer);
     };
   }, [id, params, attempt]);
+  if (loaded && loaded.fhirVersion!=="R4") return <ServerCanvas workspace={loaded}/>;
   if (loaded) return <Studio workspace={loaded} />;
   return (
     <div className="studio opening">

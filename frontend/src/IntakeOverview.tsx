@@ -5,11 +5,12 @@ import type { intake } from "./intake";
 import "./intake.css";
 const fmt = (n: number) => n.toLocaleString("en-US");
 export function IntakeOverview({
-  data,
+  data, version,
   filesURL,
   inspect,
   coverage,
 }: {
+  version: string;
   data: ReturnType<typeof intake>;
   filesURL: string;
   inspect: (path: string) => void;
@@ -30,7 +31,7 @@ export function IntakeOverview({
           <span>
             {tasks.length ? fmt(tasks.length) + " to review" : "No findings"}
           </span>
-          <span>{checked ? "Source · Base R4 only · No IG profiles" : "Source · Structure only"}</span>
+          <span>{checked ? "Base " + version + " · No IG profiles" : "Source · Structure only"}</span>
         </div>
         <div className="intake-bar" aria-hidden>
           {kinds.map(([kind, n]) => (
@@ -143,7 +144,7 @@ export function IntakeOverview({
             <strong>Field completeness</strong>
             <span>
               {checked > 0 &&
-                fmt(checked) + " R4 checked · " + fmt(affected) + " failed"}
+                fmt(checked) + " " + version + " checked · " + fmt(affected) + " failed"}
               {checked > 0 && other > 0 && " · "}
               {other > 0 && fmt(other) + " non-FHIR rows"}
             </span>

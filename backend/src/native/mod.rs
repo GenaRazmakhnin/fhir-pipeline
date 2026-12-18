@@ -6,13 +6,15 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
+mod version;
+pub use version::{VERSION, Version};
 mod assess;
 mod engine;
 mod filters;
 mod policy;
 mod trace;
 mod workflow;
-use engine::ContextR4;
+use engine::ValidationContext;
 fn list(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -38,7 +40,7 @@ fn filled(v: &Value) -> bool {
         _ => true,
     }
 }
-pub use assess::{assess, parse};
+pub use assess::{assess, inspect, parse};
 pub(crate) use engine::package;
 pub(crate) use workflow::{branch, snapshot};
 pub(crate) async fn inspect_policy(
@@ -48,6 +50,7 @@ pub(crate) async fn inspect_policy(
     archives: &Value,
 ) -> Result<Value> {
     let mut data = parse(path, bytes)?;
+    let base = assess::validate(&data).await?.live_matrix(&data);
     let defs = policy::definitions(policy, &Value::Null, archives)?;
     let mut profiles = HashSet::new();
     for sd in defs.iter().filter(|d| {
@@ -76,7 +79,7 @@ pub(crate) async fn inspect_policy(
       json!({"id":id,"matched":report.matches.get(id).copied().unwrap_or(0),"failed":report.failed_by_rule.get(id).copied().unwrap_or(0),"assigned":routes.get(id).copied().unwrap_or(0)})
     }).collect();
     Ok(
-        json!({"resources":report.profile_stats(),"rules":rules,"assignments":report.assignments,"errors":report.errors,"warnings":report.warnings,"findingsTruncated":false,"findings":report.findings.values().collect::<Vec<_>>() }),
+        json!({"base":base,"guides":report.guides,"owners":report.owners.iter().filter(|(url,_)|list(&policy["rules"]).iter().any(|r|r["profile"]==***url)).collect::<BTreeMap<_,_>>(),"resources":report.profile_stats(),"rules":rules,"assignments":report.assignments,"errors":report.errors,"warnings":report.warnings,"findingsTruncated":false,"findings":report.findings.values().collect::<Vec<_>>() }),
     )
 }
 

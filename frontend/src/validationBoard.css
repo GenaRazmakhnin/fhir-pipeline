@@ -1,0 +1,174 @@
+.guide-board {
+  margin: 12px 0;
+  color: #283246;
+  font: 12px/1.5 Inter, sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.guide-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(132px, 100%), 1fr));
+  gap: 6px;
+  margin: 9px 0 14px;
+}
+.guide-board .guide-cards button {
+  display: grid;
+  align-content: start;
+  height: auto;
+  white-space: normal;
+  gap: 3px;
+  padding: 9px;
+  text-align: left;
+  border: 1px solid #dddfe7;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.guide-board .guide-cards button:is(:hover, [aria-pressed="true"]) {
+  border-color: #626c9a;
+  background: #f5f6fc;
+}
+.guide-cards b[data-fail="true"],
+.guide-issue[data-level="error"] b {
+  color: #b32f39;
+}
+.guide-board summary {
+  cursor: pointer;
+  padding: 7px 0;
+  border-bottom: 1px solid #e8eaf0;
+  font-weight: 550;
+}
+.guide-board small,
+.guide-board code {
+  display: block;
+  color: #536079;
+  font-size: 11px;
+  font-weight: 400;
+  white-space: normal;
+}
+.guide-board code {
+  background: #f1f3f7;
+  padding: 5px;
+  margin: 4px 0;
+}
+.guide-board .guide-issue {
+  margin: 5px 0 7px 7px;
+  padding-left: 9px;
+  border-left: 2px solid #d99842;
+}
+.guide-board .guide-issue[data-level="error"] {
+  border-color: #d94b54;
+}
+.guide-board .guide-rule button {
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  padding: 5px 0;
+  color: inherit;
+  opacity: 1;
+}
+.cast-trace:has(.guide-board) > section {
+  overflow: auto;
+}
+@media (min-width: 851px) {
+  .cast-trace:has(.guide-board) {
+    grid-template-rows: auto minmax(0, 1fr) 56px;
+    height: 48%;
+  }
+}
+.server-check {
+  display: grid;
+  gap: 5px;
+  margin: 10px 0;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #dddfe7;
+  overflow-wrap: anywhere;
+}
+.server-check small {
+  color: #596379;
+  font-size: 11px;
+}
+.server-check dialog {
+  border: 0;
+  border-radius: 10px;
+  padding: 24px;
+  color: #374056;
+}
+.server-check [role="alert"] {
+  color: #b32f39;
+}
+.server-results {
+  width: min(410px, 46vw);
+  flex: none;
+  overflow: auto;
+  background: white;
+  padding: 14px;
+}
+.validation-brief > button {
+  white-space: normal;
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  margin: 10px 0;
+  width: 100%;
+  height: auto;
+  padding: 12px;
+  background: #f6f7fa;
+  border: 1px solid #e0e3ea;
+  border-radius: 8px;
+  text-align: left;
+  color: #293047;
+  font-size: 12px;
+}
+.validation-brief > button b {
+  color: #5342b2;
+}
+.validation-brief > button small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #60697a;
+}
+.validation-brief .validation-dialog {
+  width: min(760px, 92vw);
+  max-height: 85dvh;
+  height: auto;
+  overflow: auto;
+  background: white;
+  color: #283246;
+  border: 1px solid #dadfe7;
+  border-radius: 12px;
+  padding: 22px;
+  text-align: left;
+  white-space: normal;
+}
+.validation-dialog::backdrop {
+  background: #17233a55;
+}
+.validation-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 16px;
+}
+.validation-file {
+  font-size: 12px;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.validation-options summary,
+.cb-expr summary {
+  cursor: pointer;
+  color: #596379;
+  font-size: 12px;
+  padding: 6px 0;
+}
+.guide-board .guide-all {
+  padding: 4px;
+  color: #5143b5;
+  font-size: 12px;
+}
+.guide-board .guide-all[aria-pressed="true"] {
+  background: #eeecff;
+}

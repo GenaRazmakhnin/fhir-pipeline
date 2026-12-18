@@ -1,18 +1,18 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use fml_check::{CoreDefinitions, PackageDefinitions, Release};
+use fml_check::{CoreDefinitions, PackageDefinitions};
 use fml_engine::{ConceptMapSet, Engine, FhirPathExpressions, MapSet};
 use octofhir_fhirpath::{
     Collection, EvaluationContext, FhirPathEngine, evaluator::create_function_registry,
 };
 use octofhir_fhirschema::{
-    FhirSchemaModelProvider, FhirValidator, FhirVersion, InMemorySchemaProvider, ModelFhirVersion,
-    SchemaProvider, StructureDefinition, get_schemas, translate,
+    FhirSchemaModelProvider, FhirValidator, InMemorySchemaProvider, SchemaProvider,
+    StructureDefinition, get_schemas, translate,
 };
 use std::io::Read;
 
 pub fn known(t: &str) -> bool {
-    get_schemas(FhirVersion::R4)
+    get_schemas(Version::current().schema())
         .get(t)
         .is_some_and(|s| s.kind == "resource")
         && t.starts_with(|c: char| c.is_ascii_uppercase())
@@ -27,6 +27,7 @@ pub fn package(key: &str, archives: &Value, budget: &mut u64) -> Result<Vec<Valu
         .read_to_end(&mut tar)?;
     *budget = budget.checked_sub(tar.len() as u64).context("IG limit")?;
     let mut manifest = false;
+    let mut guide = String::new();
     let mut resources = Vec::new();
     for e in tar::Archive::new(&tar[..]).entries()? {
         let e = e?;
@@ -47,33 +48,55 @@ pub fn package(key: &str, archives: &Value, budget: &mut u64) -> Result<Vec<Valu
         if name == "package.json" {
             ensure!(!manifest && r["name"].is_string() && r["version"].is_string());
             if let Some(versions) = r.get("fhirVersions").or_else(|| r.get("fhir-version-list")) {
-                ensure!(list(versions).iter().any(|v| text(v).starts_with("4.0.")));
+                ensure!(
+                    list(versions)
+                        .iter()
+                        .any(|v| text(v).starts_with(Version::current().prefix()))
+                );
+            } else {
+                ensure!(Version::current() == Version::R4, "Missing IG release");
             }
+            guide = format!("{} {}", text(&r["name"]), text(&r["version"]));
             manifest = true;
         } else if matches!(
             text(&r["resourceType"]),
             "StructureDefinition" | "StructureMap" | "ConceptMap"
         ) {
+            if let Some(v) = r["fhirVersion"].as_str() {
+                ensure!(
+                    v.starts_with(Version::current().prefix()),
+                    "Conflicting IG version"
+                );
+            }
             resources.push(r)
         }
     }
     ensure!(manifest);
+    for resource in &mut resources {
+        if resource["resourceType"] == "StructureDefinition" {
+            resource["_studioGuide"] = json!(guide);
+        }
+    }
     Ok(resources)
 }
 
-pub struct ContextR4 {
+pub struct ValidationContext {
     pub validator: FhirValidator,
     provider: Arc<InMemorySchemaProvider>,
     model: Arc<FhirSchemaModelProvider>,
     path: Arc<FhirPathEngine>,
 }
-impl ContextR4 {
+impl ValidationContext {
     pub async fn base() -> Result<&'static Self> {
-        static BASE: tokio::sync::OnceCell<ContextR4> = tokio::sync::OnceCell::const_new();
-        BASE.get_or_try_init(|| Self::build(&[])).await
+        static BASE: [tokio::sync::OnceCell<ValidationContext>; 4] =
+            [const { tokio::sync::OnceCell::const_new() }; 4];
+        BASE[Version::current() as usize]
+            .get_or_try_init(|| Self::build(&[]))
+            .await
     }
     pub async fn build(resources: &[Value]) -> Result<Self> {
-        let mut schemas = get_schemas(FhirVersion::R4).clone();
+        let mut schemas = get_schemas(Version::current().schema()).clone();
+        ensure!(!schemas.is_empty(), "FHIR release not embedded");
         let mut urls: HashSet<_> = schemas.values().map(|s| s.url.clone()).collect();
         for r in resources
             .iter()
@@ -96,7 +119,10 @@ impl ContextR4 {
             }
         }
         let provider = Arc::new(provider);
-        let model = Arc::new(FhirSchemaModelProvider::new(schemas, ModelFhirVersion::R4));
+        let model = Arc::new(FhirSchemaModelProvider::new(
+            schemas,
+            Version::current().schema().into(),
+        ));
         let path = Arc::new(
             FhirPathEngine::new(Arc::new(create_function_registry()), model.clone())
                 .await
@@ -156,7 +182,7 @@ impl ContextR4 {
 
 pub async fn transform(source: &str, input: &Value, resources: &[Value]) -> Result<Value> {
     ensure!(!source.is_empty() && source.len() <= 1024 * 1024);
-    let mut defs = PackageDefinitions::new(CoreDefinitions::new(Release::R4));
+    let mut defs = PackageDefinitions::new(CoreDefinitions::new(Version::current().fml()));
     let mut maps = MapSet::new();
     let mut concepts = ConceptMapSet::new();
     let mut seen = HashSet::new();
@@ -193,10 +219,12 @@ pub async fn transform(source: &str, input: &Value, resources: &[Value]) -> Resu
             .iter()
             .any(|d| d.severity == fml_syntax::Severity::Error)
     );
-    let expressions =
-        FhirPathExpressions::with_templates(Release::R4, defs.template_profiles().clone())
-            .await
-            .map_err(|_| anyhow::anyhow!("FHIRPath initialization"))?;
+    let expressions = FhirPathExpressions::with_templates(
+        Version::current().fml(),
+        defs.template_profiles().clone(),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("FHIRPath initialization"))?;
     let engine = Engine::new(&defs, expressions)
         .with_maps(&maps)
         .with_concept_maps(&concepts);

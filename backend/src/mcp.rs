@@ -150,6 +150,8 @@ struct Project {
 }
 #[derive(Deserialize, schemars::JsonSchema)]
 struct Create {
+    #[serde(default)]
+    fhir_version: crate::native::Version,
     name: String,
     #[serde(default)]
     folder: String,
@@ -389,17 +391,34 @@ impl Studio {
         description = "Register a named project and folder relative to the configured source root"
     )]
     async fn create_project(&self, Parameters(p): Parameters<Create>) -> Reply {
-        let mut data = request(None, "", Some(json!({"name":p.name,"folder":p.folder}))).await?;
+        let mut data = request(
+            None,
+            "",
+            Some(json!({"name":p.name,"folder":p.folder,"fhirVersion":p.fhir_version})),
+        )
+        .await?;
         data["studioPath"] = json!(format!("/?project={}", data["id"].as_str().ok_or(ERROR)?));
         Ok(data.to_string())
     }
     #[tool(
-        description = "Analyze files and validate R4. Poll get_findings. No mapping or delivery."
+        description = "Analyze structure and coverage only. No validation. Poll get_findings. No mapping or delivery."
     )]
     async fn run_assessment(&self, Parameters(p): Parameters<Project>) -> Reply {
         let mut data = request(Some(&p.project), "/runs", Some(json!({"origin":"mcp"}))).await?;
         data["studioPath"] = json!(format!("/?project={}", p.project));
         Ok(data.to_string())
+    }
+    #[tool(
+        description = "Explicitly validate source files against the project's base FHIR version. No IG. Poll get_findings."
+    )]
+    async fn validate_sources(&self, Parameters(p): Parameters<Project>) -> Reply {
+        Ok(request(
+            Some(&p.project),
+            "/runs",
+            Some(json!({"origin":"mcp","validate":true})),
+        )
+        .await?
+        .to_string())
     }
     #[tool(
         description = "List project snapshot IDs and progress",
@@ -458,7 +477,7 @@ impl Studio {
         Ok(json!({"run":data["run"],"files":rows,"topFindings":findings,"truncated":truncated,"studioPath":format!("/?project={}&run={}",p.project,p.run)}).to_string())
     }
     #[tool(
-        description = "Local only. With no package, list bundled and operator-provided .tgz files in .pipeline-studio/igs. Pass package filename and optional resource_type and offset to browse canonical R4 profile URLs.",
+        description = "Local only. With no package, list bundled and operator-provided .tgz files in .pipeline-studio/igs. Pass package filename and optional resource_type and offset to browse profile URLs for fhir_version (default R4).",
         annotations(read_only_hint = true)
     )]
     async fn list_ig_profiles(
@@ -600,7 +619,8 @@ mod tests {
     #[test]
     fn live_tool_exposes_field_reasons() {
         let tools = Studio::tool_router().list_all();
-        assert_eq!(tools.len(), 18);
+        assert_eq!(tools.len(), 19);
+        assert!(tools.iter().any(|tool| tool.name == "validate_sources"));
         assert!(trace_route("../bad", "freeze").is_err());
         let live = tools
             .iter()

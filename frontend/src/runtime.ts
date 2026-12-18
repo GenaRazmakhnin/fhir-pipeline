@@ -262,7 +262,7 @@ export function useRuntime(
   }, [signature]);
 
   function patch(id: string, changes: RecordState) {
-    if (lockedRef.current && !("error" in changes) && !("input" in changes))
+    if (lockedRef.current && !("inputValidation" in changes) && !("error" in changes) && !("input" in changes))
       return;
     loop.cancel(true);
     epoch.current++;
@@ -506,7 +506,7 @@ export function useRuntime(
           }
         } else if (kind === "summary") {
           const info = inventory(data);
-          if (info.fhir) {
+          if (info.fhir && chain.some(n => n.data.kind === "validate")) {
             try {
               change.sourceReport = await validate(data);
             } catch {

@@ -146,10 +146,11 @@ function Explorer({
     details.current?.scrollTo(0, 0);
   }, [selection, query, severity, file]);
   const [review, showReview] = useState(!!profiles?.blocks?.length);
+  const release = files?.find(f=>f.fhirVersion)?.fhirVersion ?? "R4";
   const scope = profiles
     ? "R4 + profiles"
     : files
-    ? "Source analysis"
+    ? "Source · "+release
     : "R4 validation";
   return (
     <dialog
@@ -161,7 +162,7 @@ function Explorer({
     >
       <div className="em-title">
         <div>
-          <small>{output ? "MCP preview · R4" : scope}</small>
+          <small>{output ? "MCP preview · "+release : scope}</small>
           <h2>Validation matrix</h2>
         </div>
         {files && (
@@ -221,7 +222,7 @@ function Explorer({
         <>
           <div className="em-summary">
             <div>
-              <strong>{num(matrix.checked)}</strong>R4 checked
+              <strong>{num(matrix.checked)}</strong>{release} checked
             </div>
             {matrix.affected !== undefined && (
               <div>
@@ -378,7 +379,7 @@ function Explorer({
                   {result && (
                     <div className="em-delta">
                       <b>
-                        R4 errors · {frame.before?.errors} → {result.errors}
+                        {release} errors · {frame.before?.errors} → {result.errors}
                       </b>
                       {frame.coverage?.map((c) => (
                         <span key={c.path}>

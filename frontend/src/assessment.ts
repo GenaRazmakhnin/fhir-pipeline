@@ -7,6 +7,8 @@ type Finding = Pick<Issue, "path" | "message" | "hint"> & {
   count: number;
 };
 export type FileReport = {
+  fhirVersion?:string;
+  validated?:boolean;
   path: string;
   size: number;
   kind: string;
@@ -23,6 +25,8 @@ export type FileReport = {
   shapes?: Shape[];
 };
 export type Assessment = {
+  fhirVersion?:string;
+  validated?:boolean;
   directory: string;
   time: string;
   files: FileReport[];
@@ -260,11 +264,13 @@ export async function assessFile(
   path: string,
   size: number,
   input: unknown,
+  validateBase = true,
 ): Promise<FileReport> {
   const items = Array.isArray(input) ? input : [input];
   let isR4;
   try {
-    isR4 = await r4Types(items);
+    isR4 = validateBase ? await r4Types(items) :
+      (v:unknown):v is Row => hasType(v) && typeof v.resourceType === "string" && /^[A-Z][a-zA-Z0-9]{0,63}$/.test(v.resourceType);
   } catch {
     return {
       ...report(path, size, "JSON"),
@@ -320,6 +326,7 @@ export async function assessFile(
   }
   const target = Array.isArray(input) ? resources : resources[0];
   result.groups.push(...completeness(target));
+  if (!validateBase) {result.warnings=result.findings.reduce((n,f)=>n+f.count,0);return result;}
   const info = metrics(target);
   // Empty type markers are errors but the validator does not count them as
   // checked resources. Assign nested failures to the enclosing Bundle.
@@ -370,6 +377,7 @@ export async function assess(
     files: FileReport[],
   ) => void,
   signal?: AbortSignal,
+  validateBase = true,
 ): Promise<Assessment> {
   signal?.throwIfAborted();
   const { directory, files: sources }: { directory: string; files: Source[] } =
@@ -402,7 +410,7 @@ export async function assess(
     try {
       const input = await get("sources/file?path=" + encodeURIComponent(path));
       signal?.throwIfAborted();
-      files.push(await assessFile(path, size, input));
+      files.push(await assessFile(path, size, input,validateBase));
     } catch {
       files.push({
         ...report(path, size, "Unreadable"),
@@ -412,7 +420,7 @@ export async function assess(
     signal?.throwIfAborted();
   }
   progress?.(files.length, sources.length, "", [...files]);
-  return { directory, time: new Date().toISOString(), files };
+  return { directory, time: new Date().toISOString(), files,validated:validateBase };
 }
 
 export const fileFormat = (f: FileReport) =>

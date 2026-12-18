@@ -1,4 +1,4 @@
-import { contractResources } from "./contractBoardModel";
+import { contractResources, ruleDescription } from "./contractBoardModel";
 import { useState, type ReactNode } from "react";
 import { Plus, Check, Undo2, ArrowRight } from "lucide-react";
 import type { Group } from "./completeness";
@@ -16,6 +16,7 @@ type Props = {
   policy: Policy;
   profiles: ProfileInfo[];
   suggestions: Decision[];
+  serverResult?: import("./validationStatus").ValidationSnapshot;
   result?: ProfileResult;
   locked: boolean;
   linked: boolean;
@@ -33,6 +34,7 @@ export function ContractBoard({
   policy,
   profiles,
   suggestions,
+  serverResult,
   result,
   locked,
   linked,
@@ -124,6 +126,34 @@ export function ContractBoard({
         )}
       </div>
       {upload}
+      {!!policy.rules.length && (
+        <div className="cb-explain">
+          <details>
+            <summary>FHIRPath selects the profile · The IG defines its checks</summary>
+            <p>
+              Studio suggests templates for some US Core profiles. Otherwise a
+              new rule starts with all resources of this type. You or an MCP
+              client can set the expression. Studio does not copy profile
+              invariants into routing rules.
+            </p>
+            <p>
+              Library conditions are shared. Editing a copy here detaches this
+              rule. Inline conditions affect one row.
+            </p>
+            <p>
+              Common rules always apply when matched. Specific rules compete by
+              the overlap setting. Fallback runs only if no specific rule
+              matches. Require a match makes a missing specific or fallback
+              selection an error.
+            </p>
+            <p>
+              Validate evaluates the rules again after mapping. Matched counts
+              true conditions, assigned counts selections after overlap
+              handling, and failed counts resources rejected by that profile.
+            </p>
+          </details>
+        </div>
+      )}
       {resources.length > 0 && (
         <div className="cb-index">
           <nav aria-label="Resource types">
@@ -211,6 +241,18 @@ export function ContractBoard({
                   ? policy.conditions?.find((c) => c.name === rule.condition)
                       ?.expression ?? ""
                   : rule.expression;
+                const { source, when } = ruleDescription(
+                  rule.condition,
+                  expression,
+                  suggested?.expression
+                );
+                const saved = serverResult?.routes.find(
+                  (s) =>
+                    s.id === rule.id &&
+                    s.profile === rule.profile &&
+                    s.expression === expression
+                );
+                const profile = profiles.find((p) => p.url === rule.profile);
                 const all = expression.trim() === "true" && !rule.condition;
                 return rule.enabled ? (
                   <div
@@ -224,18 +266,26 @@ export function ContractBoard({
                     <div className="cb-name">
                       <strong title={rule.profile}>{rule.label}</strong>
                       <small>
+                        Validate against{" "}
+                        {profile?.name ?? rule.profile.split("/").at(-1)}
+                      </small>
+                      <small>
                         {pkg ? pkg.name + " " + pkg.version : "Local profile"}
                         {rule.group !== "specific" ? " · " + rule.group : ""}
                       </small>
                     </div>
                     <div className="cb-expr">
+                      <div className="cb-origin">
+                        <b>{when}</b>
+                        <small>{source}</small>
+                      </div>
                       {all && editing !== rule.id ? (
                         <button disabled={locked} onClick={() => edit(rule.id)}>
                           Every {type} · Add condition
                         </button>
                       ) : rule.condition && editing !== rule.id ? (
                         <>
-                          <code>{expression}</code>
+                          <details><summary>FHIRPath</summary><code>{expression}</code></details>
                           <button
                             title="Editing creates an inline rule without changing the shared condition"
                             disabled={locked}
@@ -243,7 +293,7 @@ export function ContractBoard({
                               edit(rule.id);
                             }}
                           >
-                            Edit condition
+                            Edit a local copy
                           </button>
                         </>
                       ) : (
@@ -269,7 +319,7 @@ export function ContractBoard({
                                     })
                                   }
                                 >
-                                  Use suggested rule
+                                  Use Studio preset
                                 </button>
                               )}
                             {!all && (
@@ -291,9 +341,31 @@ export function ContractBoard({
                       )}
                     </div>
                     <div className="cb-end">
+                      {!route && saved && (
+                        <div className="cb-stats">
+                          <b>{serverResult?.output ? "Output" : "Input"}</b>
+                          {saved.matched !== undefined && (
+                            <span>{saved.matched} matched</span>
+                          )}
+                          <span>{saved.assigned} assigned</span>
+                          <span data-bad={!!saved.failed}>
+                            {saved.failed} failed
+                          </span>
+                          {saved.inputAssigned !== undefined &&
+                            saved.inputAssigned !== saved.assigned && (
+                              <small>
+                                Input · {saved.inputAssigned} assigned
+                              </small>
+                            )}
+                        </div>
+                      )}
                       {route && (
                         <span title="Assigned after resolving overlaps">
+                          {route.matched} matched
+                          <br />
                           {route.assigned.toLocaleString()} assigned
+                          <br />
+                          {route.failed} failed
                           {policy.mode === "unique" &&
                             stats?.overlapRules.includes(rule.id) && (
                               <b>Overlap</b>

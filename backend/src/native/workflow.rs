@@ -231,10 +231,16 @@ pub async fn run_captured(
             .find(|n| kind(n) == "summary")
             .map(|n| text(&n["id"]))
             .unwrap_or(source);
-        t.step(summary, "Check source", "Structure and base FHIR R4", false)
-            .await?;
+        t.step(
+            summary,
+            "Check source",
+            &format!("Structure and base FHIR {}", Version::current().label()),
+            false,
+        )
+        .await?;
         before = assess(path, bytes.len(), &data).await?;
         leaves = trace::leaves(&data);
+        t.frame["fhirVersion"] = json!(Version::current());
         t.frame["before"] = json!({"checked":before["checked"],"errors":before["errors"],"warnings":before["warnings"]});
         let bad = before["errors"] != 0;
         let detail = list(&before["findings"])
@@ -386,8 +392,13 @@ pub async fn run_captured(
             }
             "validate" => {
                 t.problem = "Validation failed. Check the selected IG and dependencies.";
-                t.step(id, "Validate output", "R4 and configured profiles", false)
-                    .await?;
+                t.step(
+                    id,
+                    "Validate output",
+                    &format!("{} and configured profiles", Version::current().label()),
+                    false,
+                )
+                .await?;
                 let mut report = assess::validate(&data).await?;
                 matrix = t.enabled().then(|| report.live_matrix(&data));
                 let base_errors = report.errors;
@@ -430,12 +441,23 @@ pub async fn run_captured(
                         .filter(|rule| rule["enabled"] == true)
                     {
                         let key = text(&rule["id"]);
-                        profiles.push(json!({"profile":rule["profile"],"assigned":assigned.get(key).copied().unwrap_or(0),"failed":report.failed_by_rule.get(key).copied().unwrap_or(0)}));
+                        let expression = match rule["condition"].as_str() {
+                            Some(name) => policy::predicate(policy, name)?,
+                            None => text(&rule["expression"]),
+                        };
+                        profiles.push(json!({
+                            "id":key, "profile":rule["profile"], "expression":expression,
+                            "inputAssigned":routes.get(key).copied().unwrap_or(0),
+                            "matched":report.matches.get(key).copied().unwrap_or(0),
+                            "assigned":assigned.get(key).copied().unwrap_or(0),
+                            "failed":report.failed_by_rule.get(key).copied().unwrap_or(0)
+                        }));
                     }
                     if let Some(url) = extra {
                         profiles.push(json!({"profile":url,"assigned":assigned.get("validate-block").copied().unwrap_or(0),"failed":report.failed_by_rule.get("validate-block").copied().unwrap_or(0)}));
                     }
-                    let base = matrix.as_ref().context("Missing validation matrix")?;
+                    let base = matrix.as_mut().context("Missing validation matrix")?;
+                    base["fhirVersion"] = json!(Version::current());
                     let findings = report
                         .findings
                         .values()
@@ -444,7 +466,8 @@ pub async fn run_captured(
                                 || !list(&base["findings"]).iter().any(|b| b == *f)
                         })
                         .collect::<Vec<_>>();
-                    t.frame["outputValidation"] = json!({"node":id,"output":true,"base":base,
+                    t.frame["outputValidation"] = json!({"node":id,"output":true,"base":base,"guides":report.guides,
+                        "owners":report.owners.iter().filter(|(url,_)|profiles.iter().any(|r|r["profile"]==***url)).collect::<BTreeMap<_,_>>(),
                         "resources": report.profile_stats(), "routes":profiles, "findings":findings,
                         "errors":report.errors.saturating_sub(base_errors),"warnings":report.warnings});
                     t.frame["after"] = json!({"baseErrors":base_errors,"profiles":report.profile_stats(),"checked":report.checked,"errors":report.errors,"assignments":report.assignments});
@@ -455,7 +478,7 @@ pub async fn run_captured(
                         } else {
                             "Validation issues"
                         },
-                        &format!("Output · {} checked · {} R4 errors · {} of {} failed IG · {} unmatched · {} total errors", report.checked,base_errors, report.profile_failed, report.profile_checked,report.unmatched,report.errors),
+                        &format!("Output · {} checked · {} base errors · {} of {} failed IG · {} unmatched · {} total errors", report.checked,base_errors, report.profile_failed, report.profile_checked,report.unmatched,report.errors),
                         report.errors != 0,
                     )
                     .await?;
@@ -490,7 +513,7 @@ pub async fn run_captured(
         *output = data;
     }
     Ok(
-        json!({"steps":steps,"valid":r.errors==0,"checked":r.checked,"errors":r.errors,"warnings":r.warnings,"assignments":r.assignments}),
+        json!({"fhirVersion":Version::current(),"steps":steps,"valid":r.errors==0,"checked":r.checked,"errors":r.errors,"warnings":r.warnings,"assignments":r.assignments}),
     )
 }
 

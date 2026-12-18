@@ -26,6 +26,7 @@ import { fileFormat, type FileReport, type Assessment } from "./assessment";
 import "./projects.css";
 
 type Summary = {
+  validated?:boolean;
   files: number;
   records: number;
   checked: number;
@@ -46,6 +47,7 @@ type Run = {
   summary?: Summary;
 };
 type Project = {
+  fhirVersion:string;
   id: string;
   name: string;
   folder: string;
@@ -82,6 +84,7 @@ function Create({ close }: { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [error, fail] = useState(""),
     [busy, set] = useState(false);
+  const [fhirVersion, chooseVersion] = useState("R4");
   const [name, title] = useState(""),
     [folder, pick] = useState("");
   useEffect(() => {
@@ -97,7 +100,7 @@ function Create({ close }: { close: () => void }) {
           set(true);
           fail("");
           try {
-            const p = await request("projects", { name, folder });
+            const p = await request("projects", { name, folder, fhirVersion });
             await request("projects/" + p.id + "/runs", {});
             navigate("?project=" + p.id);
           } catch (e) {
@@ -135,6 +138,13 @@ function Create({ close }: { close: () => void }) {
           Leave blank for the server root or enter a relative subfolder. JSON,
           NDJSON, JSONL, CSV and TSV files are scanned in place.
         </p>
+        <label>FHIR release
+          <select className="field" value={fhirVersion} onChange={e => chooseVersion(e.target.value)}>
+            <option value="R4">R4 · 4.0</option><option value="R4B">R4B · 4.3</option>
+            <option value="R5">R5 · 5.0</option><option value="R6">R6 · 6.0 (preview)</option>
+          </select>
+        </label>
+        <p>Fixed for this project. Analysis reads structure only. Validation runs separately on the server.</p>
         <p>
           Project names, paths, field names and statistics are shared across
           this server. Keep identifiers out of names.
@@ -194,7 +204,7 @@ export function Projects() {
     latest = runs[0],
     running = active(latest);
   const [actionError, setError] = useState("");
-  async function analyze() {
+  async function analyze(validate = false) {
     if (!p) return;
     wait(true);
     setError("");
@@ -204,7 +214,7 @@ export function Projects() {
           p.id +
           "/runs" +
           (running ? "/" + latest.id + "/cancel" : ""),
-        {}
+        running ? {} : {validate}
       );
       if (pin) navigate("?project=" + p.id);
       else bump((t) => t + 1);
@@ -262,8 +272,7 @@ export function Projects() {
                         {p.latest?.summary
                           ? fmt(p.latest.summary.files) +
                             " files · " +
-                            fmt(p.latest.summary.checked) +
-                            " R4 checks"
+                            (p.latest.summary.validated === false ? "Analyzed" : fmt(p.latest.summary.checked) + " checked") + " · " + p.fhirVersion
                           : active(p.latest)
                           ? p.latest?.done + " / " + p.latest?.total + " files"
                           : "No snapshot"}
@@ -309,6 +318,9 @@ export function Projects() {
                 <FolderOpen />
                 {p.folder || "Server root"}
               </span>
+              {!running && latest && reportTab === "Overview" && (
+                <button className="minor" title="Scan the current folder and validate base FHIR only. Use Pipeline to apply IG rules." disabled={busy || !p.available} onClick={() => analyze(true)}>Validate {p.fhirVersion}</button>
+              )}
               {reportTab === "Overview" && (
                 <Link className="ps-open-pipeline" to={projectLink(p.id, "Pipeline", query, editor)}>
                   <Workflow /> Open pipeline
@@ -317,7 +329,7 @@ export function Projects() {
               <button
                 className="ps-action"
                 disabled={busy || (!p.available && !running)}
-                onClick={analyze}
+                onClick={() => analyze()}
               >
                 {running ? <X /> : <Play />}
                 {running
@@ -364,7 +376,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
     [base, compare] = useState<Snapshot>();
   const successes = runs.filter((r) => r.status === "complete");
   const run = pin ? successes.find((r) => r.id === pin) : successes[0];
-  const prev = successes.find((r) => run && r.id < run.id);
+  const prev = successes.find((r) => run && r.id < run.id && (r.summary?.validated ?? true) === (run.summary?.validated ?? true));
   const prefix = "projects/" + project.id + "/runs/";
   useEffect(() => {
     let stale = false;
@@ -505,6 +517,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               <span>
                 {r.done}/{r.total} files
               </span>
+              <small>{r.summary?.validated === false ? "Analysis" : r.summary ? "Base " + project.fhirVersion : ""}</small>
               {badge(r)}
               <ChevronRight />
             </Link>
@@ -525,16 +538,16 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
         <>
           <div className="ps-row ps-meta">
             <span>
-              Snapshot #{run.id} · {date(report.time)} ·{" "}
+              {summary.validated === false ? "Analysis" : "Base validation"} · {project.fhirVersion} · #{run.id} · {date(report.time)} ·{" "}
               {run.origin === "mcp" ? "MCP" : "Studio"}{" "}
               {pin > 0 && <Link to={link}>Follow latest →</Link>}
             </span>
-            <ErrorMatrix
+            {summary.validated !== false && <ErrorMatrix
               key={run.id}
               files={files}
               snapshot={run.id}
               initial={query.get("matrix") ?? undefined}
-            />
+            />}
             <Pdf report={report} />
           </div>
           {tab === "Overview" ? (
@@ -542,13 +555,14 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               <IntakeOverview
                 key={run.id}
                 data={overview}
+                version={project.fhirVersion}
                 filesURL={filesURL}
                 inspect={inspect}
                 coverage={setKind}
               />
               <details className="intake-details" key={"details-" + run.id}>
                 <summary>
-                  Source findings · {fmt(summary.errors)} errors ·{" "}
+                  Source findings · {summary.validated === false ? "Structure only" : fmt(summary.errors)+" errors"} ·{" "}
                   {fmt(summary.warnings)} warnings · {summary.problems}{" "}
                   unchecked
                 </summary>
@@ -644,7 +658,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                           : fmt(f.records) + " records")}
                     </span>
                     <span>
-                      {f.errors} errors · {f.warnings} warnings
+                      {f.checked ? f.errors+" errors" : "Not validated"} · {f.warnings} warnings
                     </span>
                     <ChevronRight />
                   </button>

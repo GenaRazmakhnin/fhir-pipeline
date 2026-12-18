@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { ValidationBoard } from "./ValidationBoard";
 import type { Finding, ValidationSnapshot } from "./validationStatus";
 import type { ProfileIssue } from "./profileTypes";
 
@@ -41,7 +43,48 @@ export function ValidationSummary({
   result: ValidationSnapshot;
   jump?: (i: number) => void;
 }) {
+  const modal = useRef<HTMLDialogElement>(null);
   const { base, resources: r } = result;
+  if (base.byType && result.guides)
+    return (
+      <div className="validation-brief">
+        <button type="button" onClick={() => modal.current?.showModal()}>
+          <b>Validation details ↗</b>
+          <span>
+            {base.checked} checked · {base.errors + result.errors} errors ·{" "}
+            {base.warnings + result.warnings} warnings
+          </span>
+          <small>{result.source?.path}</small>
+        </button>
+        <dialog
+          aria-label="Validation details"
+          className="validation-dialog"
+          ref={modal}
+        >
+          <div className="validation-title">
+            <strong>Validation details</strong>
+            <button onClick={() => modal.current?.close()}>Close</button>
+          </div>
+          {result.source && (
+            <div className="validation-file">
+              <b>{result.source.path}</b> · Snapshot #{result.source.snapshot} ·
+              Pipeline v{result.source.revision}
+            </div>
+          )}
+          <ValidationBoard
+            result={result}
+            jump={
+              jump
+                ? (i) => {
+                    modal.current?.close();
+                    jump(i);
+                  }
+                : undefined
+            }
+          />
+        </dialog>
+      </div>
+    );
   const issues = [
     ...(base.findings || []).map((item) => ({ ...item, profile: "R4" })),
     ...result.findings.map((item) => ({

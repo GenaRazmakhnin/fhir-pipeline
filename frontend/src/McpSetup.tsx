@@ -100,8 +100,8 @@ export function McpSetup() {
           <p>
             Preview a file with <b>run_live_mapping</b>. Open Pipeline on the
             viewing computer to follow the steps, FML and field explanations. No
-            pairing needed. The Rust API runs analysis, FHIRPath, FML and R4
-            validation in the same process.
+            pairing needed. The Rust API runs analysis, FHIRPath, FML and
+            validation using the project release. Use run_assessment for structure and validate_sources for base checks.
           </p>
           <details>
             <summary>Optional HTTP transport</summary>

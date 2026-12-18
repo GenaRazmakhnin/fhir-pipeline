@@ -56,13 +56,17 @@ For Streamable HTTP, set `PIPELINE_MCP_TOKEN` to a random secret with at least 3
 
 ### Project tools in MCP
 
+Choose the FHIR release when creating a project (MCP `fhir_version`, REST `fhirVersion`). Existing projects use R4. Rust uses the snapshot release for R4, R4B, R5 and R6. Browser editing and demo delivery support R4. For other releases edit via MCP and use the server canvas for validation.
+
+Analysis inventories structure and completeness. For a separate base-only folder scan use MCP `validate_sources` or POST `/api/projects/{id}/runs` with `{"validate":true}`. For a saved graph use the Validate block or POST `/api/projects/{id}/validate` with `{revision,snapshot,file}` (zero-based file index). The API verifies the source hash and runs the saved rules and FML locally without delivery. Results separate base checks, per-guide counts and routing. A resource can fail multiple checks. Counts across guides overlap.
+
 Use `create_project` or `list_projects` followed by `run_assessment`. Poll `get_findings` using the project ID and run ID. The returned Studio path opens the same report on a second screen. Use `list_assessments` and `compare_snapshots` to review changes. Use `list_versions` and `run_frozen` with a frozen revision, snapshot ID and zero-based file index from the findings. These tools require the API on the MCP host and work without live browser pairing. Pair a tab for interactive decision previews.
 
 [Install portable Agent Skills](skills/README.md) for Claude Code, Codex or another compatible client. The same three skills cover assessment, profile selection and FML replay.
 
 To build an unmapped graph through local stdio MCP, start in an empty project with a completed assessment. Call `append_block` once per block using the same project, snapshot and file index. Start with revision 0 and use the returned revision on each subsequent call. The supported order is `directory → summary → [contract] → transform → validate → output → server`. Configure the optional contract after assembly. Each append saves a revision and publishes the graph to Pipeline. Replay the last assembly entry in History to see the blocks appear again. The initial transform contains no FML. Use `run_live_mapping` without a draft for the baseline and then supply a new draft for comparison.
 
-**IG profiles over local stdio MCP.** Call `list_ig_profiles` with {} to discover bundled US Core and custom R4 packages in `.pipeline-studio/igs`. Supply package and resource_type to list canonical URLs. Use `inspect_profile_contract` with project and revision before changing a draft. Preview with `configure_profile_contract` using IDs from the completed assessment and the zero-based file index. For example, in an empty project with a lab file:
+**IG profiles over local stdio MCP.** Call `list_ig_profiles` with {} to discover bundled US Core and custom packages for the selected `fhir_version` in `.pipeline-studio/igs`. Supply package and resource_type to list canonical URLs. Use `inspect_profile_contract` with project and revision before changing a draft. Preview with `configure_profile_contract` using IDs from the completed assessment and the zero-based file index. For example, in an empty project with a lab file:
 
 ```json
 {

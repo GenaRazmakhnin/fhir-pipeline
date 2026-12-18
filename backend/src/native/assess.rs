@@ -142,6 +142,9 @@ fn tables<'a>(v: &'a Value, prefix: &str, depth: usize, out: &mut Vec<(String, &
 }
 #[derive(Default)]
 pub struct Report {
+    pub by_type: BTreeMap<String, [usize; 2]>,
+    pub guides: BTreeMap<String, BTreeMap<String, [usize; 2]>>,
+    pub owners: BTreeMap<String, String>,
     pub checked: usize,
     pub errors: usize,
     pub warnings: usize,
@@ -173,7 +176,7 @@ impl Report {
             .values()
             .chain(links.findings.values())
             .collect();
-        json!({"checked": self.checked, "affected":self.affected.len(),
+        json!({"fhirVersion":Version::current(),"byType":self.by_type,"checked": self.checked, "affected":self.affected.len(),
             "errors":self.errors, "warnings":self.warnings+links.warnings,"findings":findings})
     }
 
@@ -288,8 +291,9 @@ fn calendar(s: &str) -> bool {
         && chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d").is_ok_and(|d| d.to_string() == date)
 }
 pub async fn validate(data: &Value) -> Result<Report> {
-    let ctx = ContextR4::base().await?;
+    let ctx = ValidationContext::base().await?;
     let mut report = Report::default();
+    let mut resource_types = HashMap::new();
     let mut invalid_dates = HashSet::new();
     let mut stack: Vec<_> = rows(data)
         .iter()
@@ -318,6 +322,8 @@ pub async fn validate(data: &Value) -> Result<Report> {
             continue;
         }
         report.checked += 1;
+        resource_types.insert(owner.clone(), kind.to_string());
+        report.by_type.entry(kind.to_string()).or_default()[0] += 1;
         if root {
             let result = ctx.validator.validate(r, vec![kind.to_owned()]).await;
             for (err, issues) in [(true, result.errors), (false, result.warnings)] {
@@ -389,7 +395,7 @@ pub async fn validate(data: &Value) -> Result<Report> {
                     } else {
                         (
                             issue.error_type.as_str(),
-                            "Check the target path against the R4 schema.",
+                            "Check the target path against the selected schema.",
                         )
                     };
                     if path == "Patient.birthDate" {
@@ -437,9 +443,17 @@ pub async fn validate(data: &Value) -> Result<Report> {
             }
         }
     }
+    for owner in &report.affected {
+        if let Some(kind) = resource_types.get(owner) {
+            report.by_type.entry(kind.clone()).or_default()[1] += 1;
+        }
+    }
     Ok(report)
 }
 pub async fn assess(path: &str, size: usize, v: &Value) -> Result<Value> {
+    inspect(path, size, v, true).await
+}
+pub async fn inspect(path: &str, size: usize, v: &Value, validate_base: bool) -> Result<Value> {
     let items = rows(v);
     let known = |r: &Value| engine::known(text(&r["resourceType"]));
     let has = items.iter().any(known);
@@ -459,8 +473,10 @@ pub async fn assess(path: &str, size: usize, v: &Value) -> Result<Value> {
     let mut records = items.len();
     if !fhir.is_empty() {
         let data = Value::Array(fhir);
-        report = validate(&data).await?;
-        references(&data, &mut report);
+        if validate_base {
+            report = validate(&data).await?;
+            references(&data, &mut report);
+        }
         report.groups = list(&crate::sources::coverage(&data)).to_vec();
     }
     if !generic.is_empty() || items.is_empty() {
@@ -493,12 +509,12 @@ pub async fn assess(path: &str, size: usize, v: &Value) -> Result<Value> {
                 "JSON",
                 generic.len(),
                 "Mixed input",
-                "Non-FHIR rows are excluded from R4 validation.",
+                "Non-FHIR rows are excluded from FHIR validation.",
             )
         }
     }
     Ok(
-        json!({"path":path,"size":size,"kind":kind,"records":records,"checked":report.checked,"affected":report.affected.len(),"errors":report.errors,"warnings":report.warnings,"groups":report.groups,"findings":report.findings.into_values().collect::<Vec<_>>(),"shapes":report.shapes}),
+        json!({"validated":validate_base,"fhirVersion":Version::current(),"path":path,"size":size,"kind":kind,"records":records,"checked":report.checked,"affected":report.affected.len(),"errors":report.errors,"warnings":report.warnings,"groups":report.groups,"findings":report.findings.into_values().collect::<Vec<_>>(),"shapes":report.shapes}),
     )
 }
 

@@ -525,3 +525,9 @@
 .cb-screen .cb-top [aria-label="Close contract"] {
   color: inherit;
 }
+.cb-explain {font-size:12px;line-height:1.55;margin:0 0 16px;color:#4d566c}
+.cb-explain strong,.cb-origin b {color:#30394b;font-weight:600}
+.cb-explain summary {cursor:pointer;color:#5143b5;width:fit-content}
+.cb-explain p {margin:6px 0;max-width:94ch}
+.cb-origin {display:flex;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin-bottom:5px;font-size:12px}
+.cb-stats span[data-bad=true]{color:#b32f39;font-weight:600}

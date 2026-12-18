@@ -35,3 +35,33 @@ export function contractResources(
     return { type, group, rules, stats, state, label };
   });
 }
+
+// Describe the current configuration. A template match alone cannot prove authorship.
+export function ruleDescription(
+  condition: string | undefined,
+  expression: string,
+  preset?: string
+) {
+  const value = expression.trim();
+  const source = condition
+    ? "Library · " + condition
+    : value === "true"
+    ? "All resources"
+    : value === preset
+    ? "Matches Studio preset"
+    : "Inline · this rule only";
+  const loinc =
+    /^code\.coding\.where\(system\s*=\s*'http:\/\/loinc\.org'\s+and\s+code\s*=\s*'(\d+-\d)'\)\.exists\(\)$/.exec(
+      value
+    );
+  const field = /^([A-Za-z][A-Za-z0-9.]*)\.exists\(\)$/.exec(value);
+  const when =
+    value === "true"
+      ? "Always"
+      : loinc
+      ? "When code contains LOINC " + loinc[1]
+      : field
+      ? "When " + field[1] + " exists"
+      : "When FHIRPath returns true";
+  return { source, when };
+}

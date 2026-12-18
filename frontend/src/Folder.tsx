@@ -50,7 +50,7 @@ export function ScanTrace({ rt }: { rt: Runtime }) {
       <div>
         {[
           ["Input rows", files.reduce((n, f) => n + f.records, 0)],
-          ["R4 checked", files.reduce((n, f) => n + f.checked, 0)],
+          ["FHIR checked", files.reduce((n, f) => n + f.checked, 0)],
           ["Flagged files", flagged.length],
         ].map(([label, n]) => (
           <div key={label}>
@@ -230,7 +230,7 @@ export function Report({
             <div className="qa-kpis">
               {(file.checked
                 ? [
-                    ["R4 checked", file.checked],
+                    [(file.fhirVersion || "R4")+" checked", file.checked],
                     ["With errors", file.affected],
                     ["Errors", file.errors],
                     ["Warnings", file.warnings],
@@ -259,8 +259,8 @@ export function Report({
             {!file.problem && !file.findings.length && (
               <p>
                 {file.checked
-                  ? "No issues found by the base R4 checks."
-                  : "Tabular or JSON structure. R4 validation does not apply."}
+                  ? "No issues found by the base FHIR checks."
+                  : "Structure only. Validation has not run."}
               </p>
             )}
             {current && (
@@ -441,8 +441,7 @@ export function Folder({
         </a>
       )}
       <p>
-        Inspect structure, types and field coverage. Run R4 checks for detected
-        FHIR resources. Analysis stops before mapping.
+        Inspect structure, types and field coverage. Run validation separately.
       </p>
       {scan?.running ? (
         <>
@@ -493,11 +492,11 @@ export function Folder({
               Input rows<strong>{num(total("records"))}</strong>
             </div>
             <div>
-              R4 checked<strong>{num(total("checked"))}</strong>
+              {report?.fhirVersion || "FHIR"} checked<strong>{num(total("checked"))}</strong>
             </div>
           </div>
           <p>
-            {countLabel(total("errors"), "error")} ·{" "}
+            {report?.validated === false ? "Structure only" : countLabel(total("errors"), "error")} ·{" "}
             {countLabel(total("warnings"), "warning")} ·{" "}
             {files.filter((f) => f.problem).length} unchecked ·{" "}
             {files.filter((f) => f.kind === "JSON").length} non-FHIR
@@ -545,7 +544,7 @@ export function Folder({
           ))}
           {report && (
             <p>
-              Snapshot · {new Date(report.time).toLocaleTimeString()} · Base R4
+              Snapshot · {new Date(report.time).toLocaleTimeString()} · {report.validated === false ? "Analysis" : "Base " + (report.fhirVersion || "R4")}
               only. Local reference warnings may refer to external resources.
             </p>
           )}

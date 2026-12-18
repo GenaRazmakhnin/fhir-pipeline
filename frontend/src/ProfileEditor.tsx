@@ -53,6 +53,7 @@ type Props = {
   ) => void;
   fields?: ContractConfig;
   source?: string;
+  serverResult?: import("./validationStatus").ValidationSnapshot;
   initialType?: string;
   groups?: Group[];
   declare?: boolean;
@@ -601,6 +602,7 @@ export function ProfileEditor({
   close,
   fields,
   initialType,
+  serverResult,
   groups: sourceGroups,
   source,
   declare,
@@ -954,6 +956,7 @@ export function ProfileEditor({
       <div className="pe-page" hidden={tab === 6} key={tab}>
         {tab === 5 && (
           <ContractBoard
+            serverResult={draft===policy && fieldDraft===fields && declareProfiles===!!declare ? serverResult : undefined}
             groups={groups}
             policy={draft}
             profiles={profiles}
@@ -1347,7 +1350,7 @@ export function ProfileEditor({
                         Target profile
                       </div>
                       <div style={{ justifyContent: "start" }}>
-                        When · FHIRPath
+                        Route when · contract FHIRPath
                       </div>
                       <span>Matched</span>
                       <span>Assigned</span>

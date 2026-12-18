@@ -23,6 +23,8 @@ export async function openProject(
   ]);
   const project = index.projects.find((p: { id: string }) => p.id === id);
   if (!project) throw Error("Unknown project");
+  const fhirVersion:string = project.fhirVersion ?? "R4";
+  const remote=fhirVersion!=="R4";
   const run = history.runs.find(
     (r: { id: number; status: string }) =>
       r.status === "complete" &&
@@ -50,7 +52,7 @@ export async function openProject(
   signal.throwIfAborted();
   preview(graph);
   const [settings, snapshot] = await Promise.all([
-    stored ? readFrozen(graph, stored.settings) : Promise.resolve<Record<string, RecordState>>({}),
+    stored && !remote ? readFrozen(graph, stored.settings) : Promise.resolve<Record<string, RecordState>>({}),
     run ? getJSON(path + "/runs/" + run.id) : Promise.resolve(null),
   ]);
   signal.throwIfAborted();
@@ -62,7 +64,7 @@ export async function openProject(
   if (checked && checked.snapshot === run?.id &&
       (!q.has("file") || checked.file === Number(q.get("file"))) &&
       graph.nodes.some(n => n.id === checked.routing.node && n.data.kind === "validate")) {
-    settings[checked.routing.node].inputValidation = checked.routing;
+    (settings[checked.routing.node] ??= {}).inputValidation = {...checked.routing, source:{path:files[checked.file]?.path, snapshot:checked.snapshot, revision:stored.revision}};
   }
   async function read(index: number, abort?: AbortSignal) {
     const file = files[index];
@@ -96,7 +98,7 @@ export async function openProject(
     }
     throw Error("Unknown project source");
   }
-  if (q.has("file") || wantsContract) {
+  if (!remote && (q.has("file") || wantsContract)) {
     if (
       stored &&
       !stored.frozen &&
@@ -111,7 +113,7 @@ export async function openProject(
     }
   }
   let selectedSource: string | undefined;
-  if (q.has("file")) {
+  if (!remote && q.has("file")) {
     const index = Number(q.get("file"));
     const input = await read(index, signal);
     const file = files[index];
@@ -128,6 +130,8 @@ export async function openProject(
   }
   return {
     id,
+    snapshotId:run?.id as number|undefined,
+    fhirVersion,
     selectedSource,
     name: project.name as string,
     get,

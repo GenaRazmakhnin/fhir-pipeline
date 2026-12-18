@@ -509,6 +509,7 @@ function RunSummary({ rt, node, go }: Props) {
 }
 export function Inspector(
   props: Props & {
+    serverCheck?: import("react").ReactNode;
     contractFocus?: string;
     contractOpen: boolean;
     setContractOpen: (open: boolean) => void;
@@ -580,6 +581,7 @@ export function Inspector(
       .find((n) => n.data.kind === "directory" || n.data.kind === "input");
     return (
       <ProfileEditor
+        serverResult={nodes.filter(n=>n.data.kind==="validate" && rt.ancestors(n.id).some(a=>a.id===id)).map(n=>rt.records[n.id]?.inputValidation).find(Boolean)}
         input={input}
         groups={snapshotGroups}
         source={
@@ -912,6 +914,8 @@ export function Inspector(
         )}
         {kind === "validate" && (
           <>
+            {props.serverCheck}
+            {r.report && <small>Local preview · {rt.ancestors(id).at(-1)?.data.sourcePath || rt.records[rt.ancestors(id).at(-1)?.id??""]?.name || "Current input"}</small>}
             {r.report && r.profiles && <ProfileFindings issues={r.profiles.issues}/>}
             {!r.report && r.inputValidation && <ValidationSummary result={r.inputValidation}/>}
             {!r.report && !r.inputValidation && <p>{rt.busy === id ? "Validating…" : "Validation has not run yet."}</p>}
@@ -925,7 +929,7 @@ export function Inspector(
                 profiles={r.profiles}
               />
             )}
-            <h3>{active ? "Additional profile" : "Validation profile"}</h3>
+            <details className="validation-options"><summary>{active ? "Additional profile" : "Validation profile"} · {r.profile?.split("/").at(-1) || "R4"}</summary>
             <select
               className="field"
               disabled={rt.frozen}
@@ -945,6 +949,7 @@ export function Inspector(
               FHIRSchema · structural checks. Terminology bindings are not
               checked.
             </p>
+            </details>
             {r.report && !active && (
               <>
                 <ConformanceReport
@@ -1042,7 +1047,7 @@ export function Inspector(
                   onClick={() => rt.run(node)}
                 >
                   <Play />
-                  {rt.busy ? "Running…" : actions[kind]}
+                  {rt.busy ? "Running…" : kind==="validate" && props.serverCheck ? "Local preview" : actions[kind]}
                 </button>
               )}
             {next && (kind !== "summary" || input !== undefined) && (

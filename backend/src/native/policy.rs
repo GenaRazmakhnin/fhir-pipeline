@@ -3,7 +3,7 @@ use assess::Report;
 use regex::Regex;
 pub type Routes = HashMap<String, usize>;
 
-fn predicate<'a>(p: &'a Value, name: &str) -> Result<&'a str> {
+pub(super) fn predicate<'a>(p: &'a Value, name: &str) -> Result<&'a str> {
     let mut matches = list(&p["conditions"]).iter().filter(|c| c["name"] == name);
     let expression = text(&matches.next().context("Missing named condition")?["expression"]).trim();
     ensure!(matches.next().is_none() && !expression.is_empty());
@@ -123,7 +123,7 @@ pub async fn check(
     if rules.is_empty() {
         return Ok(Routes::new());
     }
-    let ctx = ContextR4::build(resources).await?;
+    let ctx = ValidationContext::build(resources).await?;
     let mode = policy["mode"].as_str().unwrap_or("unique");
     ensure!(matches!(mode, "unique" | "first" | "collect"));
     let mut ids = HashSet::new();
@@ -148,6 +148,23 @@ pub async fn check(
         report.assignments = 0;
         report.matches.clear();
         report.failed_by_rule.clear();
+        report.guides.clear();
+        for sd in resources {
+            if sd["resourceType"] == "StructureDefinition" {
+                report.owners.insert(
+                    text(&sd["url"]).into(),
+                    sd["_studioGuide"]
+                        .as_str()
+                        .unwrap_or("Local profiles")
+                        .into(),
+                );
+            }
+        }
+        for rule in &rules {
+            if let Some(guide) = report.owners.get(text(&rule["profile"])) {
+                report.guides.entry(guide.clone()).or_default();
+            }
+        }
         report.profile_checked = 0;
         report.profile_failed = 0;
         report.unmatched = 0;
@@ -207,6 +224,7 @@ pub async fn check(
                 }
                 report.profile_checked += usize::from(!urls.is_empty());
                 let initial_errors = report.errors;
+                let mut outcomes = BTreeMap::new();
                 for &url in &urls {
                     let prior_errors = report.errors;
                     report.assignments += 1;
@@ -262,6 +280,12 @@ pub async fn check(
                         };
                         report.record(error, &path, 1, message, hint, url);
                     }
+                    let guide = report
+                        .owners
+                        .get(url)
+                        .cloned()
+                        .unwrap_or_else(|| "Local profiles".into());
+                    *outcomes.entry(guide).or_insert(false) |= report.errors > prior_errors;
                     if report.errors > prior_errors {
                         for rule in &common {
                             if rule["profile"] == url {
@@ -272,6 +296,16 @@ pub async fn check(
                             }
                         }
                     }
+                }
+                for (guide, failed) in outcomes {
+                    let counts = report
+                        .guides
+                        .entry(guide)
+                        .or_default()
+                        .entry(kind.clone())
+                        .or_default();
+                    counts[0] += 1;
+                    counts[1] += usize::from(failed);
                 }
                 report.profile_failed += usize::from(report.errors > initial_errors);
                 if declare && pass == 0 && !urls.is_empty() {

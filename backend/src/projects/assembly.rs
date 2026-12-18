@@ -10,7 +10,7 @@ const BLOCKS: &[(&str, &str, &str)] = &[
     (
         "summary",
         "Analyze source",
-        "Inspect field coverage and R4 findings without exposing values.",
+        "Inspect field coverage and structure without exposing values.",
     ),
     (
         "contract",
@@ -25,7 +25,7 @@ const BLOCKS: &[(&str, &str, &str)] = &[
     (
         "validate",
         "Validate",
-        "Check the result against base FHIR R4.",
+        "Check the result against the selected FHIR release.",
     ),
     (
         "output",
