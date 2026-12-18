@@ -1,0 +1,90 @@
+{"patient_id":"NS00001","visit_id":"Q2-1","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00002","visit_id":"Q2-2","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00003","visit_id":"Q2-3","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00004","visit_id":"Q2-4","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00005","visit_id":"Q2-5","department":"IM","scheduled":"2026-11-18","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00006","visit_id":"Q2-6","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00007","visit_id":"Q2-7","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00008","visit_id":"Q2-8","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00009","visit_id":"Q2-9","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00010","visit_id":"Q2-10","department":"PED","scheduled":"2026-11-17","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00011","visit_id":"Q2-11","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00012","visit_id":"Q2-12","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00013","visit_id":"Q2-13","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00014","visit_id":"Q2-14","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00015","visit_id":"Q2-15","department":"IM","scheduled":"2026-11-16","duration":"30 min","contact":{"consent":true}}
+{"patient_id":"NS00016","visit_id":"Q2-16","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00017","visit_id":"Q2-17","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00018","visit_id":"Q2-18","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00019","visit_id":"Q2-19","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00020","visit_id":"Q2-20","department":"PED","scheduled":"2026-11-15","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00021","visit_id":"Q2-21","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00022","visit_id":"Q2-22","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00023","visit_id":"Q2-23","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00024","visit_id":"Q2-24","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00025","visit_id":"Q2-25","department":"IM","scheduled":"2026-11-14","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00026","visit_id":"Q2-26","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00027","visit_id":"Q2-27","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00028","visit_id":"Q2-28","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00029","visit_id":"Q2-29","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00030","visit_id":"Q2-30","department":"PED","scheduled":"2026-11-13","duration":"30 min","contact":{"consent":true}}
+{"patient_id":"NS00031","visit_id":"Q2-31","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00032","visit_id":"Q2-32","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00033","visit_id":"Q2-33","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00034","visit_id":"Q2-34","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00035","visit_id":"Q2-35","department":"IM","scheduled":"2026-11-18","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00036","visit_id":"Q2-36","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00037","visit_id":"Q2-37","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00038","visit_id":"Q2-38","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00039","visit_id":"Q2-39","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00040","visit_id":"Q2-40","department":"PED","scheduled":"2026-11-17","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00041","visit_id":"Q2-41","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00042","visit_id":"Q2-42","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00043","visit_id":"Q2-43","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00044","visit_id":"Q2-44","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00045","visit_id":"Q2-45","department":"IM","scheduled":"2026-11-16","duration":"30 min","contact":{"consent":true}}
+{"patient_id":"NS00046","visit_id":"Q2-46","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00047","visit_id":"Q2-47","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00048","visit_id":"Q2-48","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00049","visit_id":"Q2-49","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00050","visit_id":"Q2-50","department":"PED","scheduled":"2026-11-15","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00051","visit_id":"Q2-51","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00052","visit_id":"Q2-52","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00053","visit_id":"Q2-53","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00054","visit_id":"Q2-54","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00055","visit_id":"Q2-55","department":"IM","scheduled":"2026-11-14","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00056","visit_id":"Q2-56","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00057","visit_id":"Q2-57","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00058","visit_id":"Q2-58","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00059","visit_id":"Q2-59","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00060","visit_id":"Q2-60","department":"PED","scheduled":"2026-11-13","duration":"30 min","contact":{"consent":true}}
+{"patient_id":"NS00061","visit_id":"Q2-61","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00062","visit_id":"Q2-62","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00063","visit_id":"Q2-63","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00064","visit_id":"Q2-64","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00065","visit_id":"Q2-65","department":"IM","scheduled":"2026-11-18","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00066","visit_id":"Q2-66","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00067","visit_id":"Q2-67","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00068","visit_id":"Q2-68","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00069","visit_id":"Q2-69","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00070","visit_id":"Q2-70","department":"PED","scheduled":"2026-11-17","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00071","visit_id":"Q2-71","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00072","visit_id":"Q2-72","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00073","visit_id":"Q2-73","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00074","visit_id":"Q2-74","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00075","visit_id":"Q2-75","department":"IM","scheduled":"2026-11-16","duration":"30 min","contact":{"consent":true}}
+{"patient_id":"NS00076","visit_id":"Q2-76","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00077","visit_id":"Q2-77","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00078","visit_id":"Q2-78","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00079","visit_id":"Q2-79","department":"IM","scheduled":"2026-11-14","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00080","visit_id":"Q2-80","department":"PED","scheduled":"2026-11-15","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00081","visit_id":"Q2-81","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00082","visit_id":"Q2-82","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00083","visit_id":"Q2-83","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00084","visit_id":"Q2-84","department":"PED","scheduled":"2026-11-13","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00085","visit_id":"Q2-85","department":"IM","scheduled":"2026-11-14","duration":"30 min","contact":{"consent":false}}
+{"patient_id":"NS00086","visit_id":"Q2-86","department":"PED","scheduled":"2026-11-15","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00087","visit_id":"Q2-87","department":"IM","scheduled":"2026-11-16","duration":30,"contact":{"consent":true}}
+{"patient_id":"NS00088","visit_id":"Q2-88","department":"PED","scheduled":"2026-11-17","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00089","visit_id":"Q2-89","department":"IM","scheduled":"2026-11-18","duration":30,"contact":{"consent":false}}
+{"patient_id":"NS00090","visit_id":"Q2-90","department":"PED","scheduled":"2026-11-13","duration":"30 min","contact":{"consent":true}}

@@ -24,6 +24,9 @@ FHIR_SOURCE_DIR=examples/sources npm run dev
 ```
 
 Open [Projects](http://127.0.0.1:5173/), [the standalone editor](http://127.0.0.1:5173/?editor) or [the demo comparison](http://127.0.0.1:5173/?coverage=patients-10000.json&baseline=patients-baseline.json).
+
+For a mixed intake demo, choose **New project**, select the `northstar` folder under `examples/sources` and analyze it. The 35 synthetic files span six folders and include FHIR bundles, NDJSON, JSON, JSONL, CSV and TSV. **Review first** lists one entry per file, including the intentionally incomplete transfer, empty export and duplicate copy. **All findings** keeps the full diagnostic list. The individual fixtures are checked in. Running `node scripts/northstar.mjs` regenerates the demo files in place.
+
 The generator creates two git-ignored synthetic 10,000-Patient Bundles. The editor also works without these files.
 
 Vite proxies `/api` to the local server on port 3000. Check [health](http://127.0.0.1:5173/api/health).

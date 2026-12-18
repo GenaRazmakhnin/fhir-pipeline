@@ -1,0 +1,233 @@
+.intake {
+  display: grid;
+  gap: 14px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.intake-summary {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  background: white;
+  border: 1px solid var(--stroke);
+  border-radius: 9px;
+  padding: 14px 16px;
+  flex-wrap: wrap;
+}
+.intake-summary > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--ink);
+}
+.intake-summary strong {
+  font-size: 18px;
+  color: #23283b;
+  letter-spacing: -0.45px;
+}
+.intake-bar,
+.intake-key,
+.intake-key > span,
+.intake-heading,
+.intake-bottom > div:last-child,
+.intake-row {
+  display: flex;
+  align-items: center;
+}
+.intake-bar {
+  flex: 1;
+  min-width: 100px;
+  height: 9px;
+  gap: 2px;
+  overflow: hidden;
+  border-radius: 3px;
+}
+.intake [data-kind] {
+  height: 100%;
+  background: #d99543;
+  min-width: 3px;
+}
+.intake [data-kind="FHIR"] {
+  background: #7665cf;
+}
+.intake [data-kind="JSON"] {
+  background: #5899bf;
+}
+.intake [data-kind="Tables"] {
+  background: #49a48d;
+}
+.intake [data-kind="Unchecked"] {
+  background: #b85b55;
+}
+.intake-key {
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--ink);
+}
+.intake-key > span {
+  gap: 5px;
+}
+.intake-key b {
+  color: #242a3d;
+}
+.intake-key [data-kind] {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+.intake-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.23fr);
+  gap: 14px;
+  align-items: start;
+}
+.intake-heading {
+  justify-content: space-between;
+  padding: 11px 15px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.intake-heading span,
+.intake-row > span {
+  color: var(--ink);
+  font-size: 12px;
+}
+.intake-heading a,
+.intake-bottom a,
+.intake .intake-more {
+  color: var(--brand);
+  font-size: 12px;
+}
+.intake .intake-row,
+.intake .intake-more {
+  width: 100%;
+  border-top: 1px solid #eceef3;
+  border-radius: 0;
+  padding: 8px 14px;
+  gap: 10px;
+  text-align: left;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.intake .intake-row {
+  color: #292f42;
+  min-height: 54px;
+}
+.intake-row > div {
+  min-width: 0;
+  flex: 1;
+}
+.intake-row b,
+.intake-row small {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.intake-row b {
+  font-weight: 550;
+}
+.intake-row small {
+  font-size: 12px;
+  color: var(--ink);
+  margin-top: 2px;
+}
+.intake .intake-row svg {
+  color: #81889a;
+  width: 15px;
+}
+.intake .intake-status {
+  font-size: 11px;
+  min-width: 70px;
+  padding: 3px 5px;
+  border-radius: 5px;
+  text-align: center;
+  color: #88560e;
+  background: #fff5e3;
+}
+.intake [data-tone="clean"] {
+  color: #276956;
+  background: #eaf7f1;
+}
+.intake [data-tone="error"] {
+  color: #aa3932;
+  background: #fdf0ef;
+}
+.intake .intake-more {
+  justify-content: center;
+  font-size: 12px;
+  height: 45px;
+}
+.intake-bottom > div:last-child {
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 0 14px 12px;
+}
+.intake-bottom button {
+  background: #f5f5f9;
+  padding: 5px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #363950;
+}
+.intake-bottom b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.intake-bottom a {
+  margin-left: auto;
+}
+.intake .intake-row:hover,
+.intake .intake-more:hover,
+.intake-bottom button:hover {
+  background: #f6f5fe;
+  color: var(--brand);
+}
+.ps .ps-meta > span:first-child {
+  margin-right: auto;
+}
+.ps .ps-meta {
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 12px;
+}
+.ps .ps-meta > span {
+  color: var(--ink);
+}
+.ps .intake-details {
+  font-size: 13px;
+  margin: 12px 0;
+}
+.intake-details > summary {
+  color: var(--brand);
+  cursor: pointer;
+  padding: 6px 0;
+}
+@media (max-width: 850px) {
+  .intake-columns {
+    grid-template-columns: 1fr;
+  }
+  .intake-summary {
+    gap: 10px;
+  }
+  .intake-key {
+    width: 100%;
+  }
+}
+@media (max-width: 500px) {
+  .intake .intake-row {
+    padding: 7px;
+    gap: 6px;
+  }
+  .intake .intake-row svg {
+    display: none;
+  }
+  .intake .intake-status {
+    min-width: 54px;
+  }
+  .intake-row small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

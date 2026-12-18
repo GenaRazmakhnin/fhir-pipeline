@@ -1,3 +1,5 @@
+import { IntakeOverview } from "./IntakeOverview";
+import { intake, folderOf, isOther } from "./intake";
 import { ErrorMatrix } from "./ErrorMatrix";
 import { SnapshotBoard } from "./CompletenessBoard";
 import { Link, useSearchParams, useNavigate } from "react-router";
@@ -6,7 +8,6 @@ import { StudioBar } from "./StudioBar";
 import { contractLink, projectLink, reportTab as getTab } from "./routes";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
-  ArrowRight,
   ArrowUpRight,
   ChevronRight,
   FolderOpen,
@@ -17,7 +18,6 @@ import {
   Workflow,
   X,
   Database,
-  Files,
 } from "lucide-react";
 import { Replay } from "./Replay";
 import { request } from "./inventory";
@@ -414,13 +414,6 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
     (a, b) => (!a || b.size > a.size ? b : a),
     undefined
   );
-  const seen = new Set<string>();
-  const duplicates = files.filter((f) => {
-    if (!f.hash || f.problem) return false;
-    if (seen.has(f.hash)) return true;
-    seen.add(f.hash);
-    return false;
-  });
   const empty = files.filter((f) => f.size === 0);
   const size = (v: number) =>
     v >= 1048576
@@ -440,11 +433,18 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
       .catch(() => fail("Cannot load pipeline versions."));
   }, [project.id, tab]);
   const link = "?project=" + project.id;
-  const totals = new Map<string, number>();
-  files.forEach((f) =>
-    f.groups.forEach((g) =>
-      totals.set(g.type, (totals.get(g.type) || 0) + g.total)
-    )
+  const overview = useMemo(
+    () => intake(report?.files ?? [], project.folder),
+    [report, project.folder]
+  );
+  const { duplicates } = overview;
+  const filesURL = projectLink(project.id, "Files", query);
+  const folder = query.get("folder");
+  const other = query.has("nonFHIR");
+  const shown = files.filter(
+    (f) =>
+      (folder === null || folderOf(f.path, project.folder) === folder) &&
+      (!other || isOther(f))
   );
   return (
     <>
@@ -534,59 +534,19 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
           </div>
           {tab === "Overview" ? (
             <>
-              <div className="ps-stats">
-                {(
-                  [
-                    ["Files", summary.files],
-                    ["R4 checked", summary.checked],
-                    ["Errors", summary.errors],
-                    ["Warnings", summary.warnings],
-                    ["Unchecked files", summary.problems],
-                  ] as const
-                ).map(([label, v], i) => (
-                  <div key={label}>
-                    <small>{label}</small>
-                    <strong className={v > 0 && i >= 2 ? "attention" : ""}>
-                      {fmt(v)}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-              {!!files.length && (
-                <details className="ps-source">
-                  <summary>
-                    Source files · {size(bytes)} ·{" "}
-                    {files.filter((f) => !f.problem).length} analyzed ·{" "}
-                    {empty.length} empty · {duplicates.length} extra copies
-                  </summary>
-                  <div>
-                    Average size {size(bytes / files.length)} · Largest{" "}
-                    {largest && (
-                      <button onClick={() => inspect(largest.path)}>
-                        {largest.path} ({size(largest.size)})
-                      </button>
-                    )}
-                  </div>
-                  {duplicates.length > 0 && (
-                    <p>
-                      Identical files can load the same resources twice. Copies
-                      are counted by content hash.
-                    </p>
-                  )}
-                  {duplicates.map((f) => (
-                    <button key={f.path} onClick={() => inspect(f.path)}>
-                      {f.path} · matches{" "}
-                      {files.find((x) => x.hash === f.hash)?.path}
-                    </button>
-                  ))}
-                  {empty.map((f) => (
-                    <button key={f.path} onClick={() => inspect(f.path)}>
-                      {f.path} · empty
-                    </button>
-                  ))}
-                </details>
-              )}
-              <div className="ps-columns">
+              <IntakeOverview
+                key={run.id}
+                data={overview}
+                filesURL={filesURL}
+                inspect={inspect}
+                coverage={setKind}
+              />
+              <details className="intake-details" key={"details-" + run.id}>
+                <summary>
+                  All findings · {fmt(summary.errors)} errors ·{" "}
+                  {fmt(summary.warnings)} warnings · {summary.problems}{" "}
+                  unchecked
+                </summary>
                 <Findings
                   key={run.id}
                   files={files}
@@ -598,56 +558,66 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                       : undefined
                   }
                 />
-                <section className="ps-box">
-                  <h2>
-                    <Database />
-                    Resources by type
-                  </h2>
-                  {[...totals]
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([t, v]) => (
-                      <button
-                        key={t}
-                        className="ps-item"
-                        title="View field completeness across the snapshot"
-                        onClick={() => setKind(t)}
-                      >
-                        <div>{t}</div>
-                        <b>{fmt(v)}</b>
-                        <ChevronRight />
-                      </button>
-                    ))}
-                  <p>
-                    R4 checks include Bundle containers. Other data is profiled
-                    by structure.
-                  </p>
-                </section>
-              </div>
-              <div className="ps-row ps-meta">
-                <button
-                  className="minor"
-                  onClick={() =>
-                    navigate(projectLink(project.id, "Files", query))
-                  }
-                >
-                  <Files />
-                  Inspect files & coverage <ArrowRight />
-                </button>
-                {base && prev && (
-                  <span>
-                    vs #{prev.id} ·{" "}
-                    {files.filter((f) => change(f) === "Added").length} added ·{" "}
-                    {files.filter((f) => change(f) === "Changed").length}{" "}
-                    changed · {removed.length} removed ·{" "}
-                    {summary.errors - (prev.summary?.errors ?? 0)} error delta
-                  </span>
-                )}
-              </div>
+              </details>
+              {base && prev && (
+                <span>
+                  vs #{prev.id} ·{" "}
+                  {files.filter((f) => change(f) === "Added").length} added ·{" "}
+                  {files.filter((f) => change(f) === "Changed").length} changed
+                  · {removed.length} removed ·{" "}
+                  {summary.errors - (prev.summary?.errors ?? 0)} error delta
+                </span>
+              )}
             </>
           ) : (
             <>
+              {folder !== null || other ? (
+                <div className="ps-row">
+                  <b>
+                    {other ? "Non-FHIR & mixed" : folder || "Root files"} ·{" "}
+                    {shown.length} {shown.length === 1 ? "file" : "files"}
+                  </b>
+                  <Link to={filesURL}>Show all files</Link>
+                </div>
+              ) : (
+                <>
+                  {!!files.length && (
+                    <details className="ps-source">
+                      <summary>
+                        Source files · {size(bytes)} ·{" "}
+                        {files.filter((f) => !f.problem).length} analyzed ·{" "}
+                        {empty.length} empty · {duplicates.length} extra copies
+                      </summary>
+                      <div>
+                        Average size {size(bytes / files.length)} · Largest{" "}
+                        {largest && (
+                          <button onClick={() => inspect(largest.path)}>
+                            {largest.path} ({size(largest.size)})
+                          </button>
+                        )}
+                      </div>
+                      {duplicates.length > 0 && (
+                        <p>
+                          Identical files can load the same resources twice.
+                          Copies are counted by content hash.
+                        </p>
+                      )}
+                      {duplicates.map((f) => (
+                        <button key={f.path} onClick={() => inspect(f.path)}>
+                          {f.path} · matches {f.original}
+                        </button>
+                      ))}
+                      {empty.map((f) => (
+                        <button key={f.path} onClick={() => inspect(f.path)}>
+                          {f.path} · empty
+                        </button>
+                      ))}
+                    </details>
+                  )}
+                </>
+              )}
               <div className="ps-box ps-file-list">
-                {files.map((f) => (
+                {shown.map((f) => (
                   <button
                     className="ps-item"
                     key={f.path}
@@ -674,12 +644,14 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                     <ChevronRight />
                   </button>
                 ))}
-                {removed.map((f) => (
-                  <div className="ps-item" key={f.path}>
-                    {f.path} · Removed
-                  </div>
-                ))}
-                {!files.length && <p>No supported files.</p>}
+                {folder === null &&
+                  !other &&
+                  removed.map((f) => (
+                    <div className="ps-item" key={f.path}>
+                      {f.path} · Removed
+                    </div>
+                  ))}
+                {!shown.length && <p>No matching files.</p>}
               </div>
             </>
           )}
