@@ -1,6 +1,6 @@
 # FHIR Pipeline
 
-Rust (Axum) API in `backend/` and a blank React + TypeScript app in `frontend/`.
+Rust (Axum) API in `backend/` and a React Flow + TypeScript editor in `frontend/`.
 
 ## Local development
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Open [the app](http://127.0.0.1:5173/). The page is intentionally empty.
+Open [the app](http://127.0.0.1:5173/). Drafts are stored in the current browser. Blocks describe a graph and do not execute yet.
 Vite forwards `/api` to the API on port 3000. Once Cargo finishes compiling,
 [the health check](http://127.0.0.1:5173/api/health) returns `ok`.
 
