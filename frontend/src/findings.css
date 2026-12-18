@@ -1,0 +1,71 @@
+.findings > div + div {
+  border-top: 1px solid #edf0f5;
+}
+.findings [aria-expanded="true"] {
+  background: #f7f7fc;
+}
+.findings [aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+}
+.finding-detail {
+  padding: 0 15px 10px 34px;
+  background: #f7f7fc;
+}
+.ps .finding-detail p {
+  margin: 6px 0;
+  line-height: 1.5;
+  color: #333f56;
+}
+.finding-detail > div,
+.review-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.finding-detail button,
+.finding-detail a,
+.review-line button {
+  font-size: 12px;
+  color: #5546c9;
+  font-weight: 600;
+  padding: 4px 0;
+}
+.review-line {
+  flex: none;
+  font-size: 12px;
+  padding: 4px 16px;
+  background: #f6f5fd;
+  border-bottom: 1px solid #dfdff0;
+  gap: 4px 14px;
+}
+.review-line span {
+  margin-right: auto;
+  color: #47526a;
+  overflow-wrap: anywhere;
+}
+.review-line button {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.review-line button:first-child {
+  color: #313953;
+}
+.review-line button:first-child svg {
+  color: #ba651f;
+  flex: none;
+}
+#review-info {
+  inset: 120px auto auto 12px;
+  margin: 0;
+  width: min(360px, 93vw);
+  background: white;
+  color: #303656;
+  border: 1px solid #dfe1ee;
+  box-shadow: 0 7px 22px #14182f22;
+  border-radius: 8px;
+  padding: 15px;
+  line-height: 1.5;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

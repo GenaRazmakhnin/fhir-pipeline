@@ -1,3 +1,4 @@
+import { Findings } from "./Findings";
 import { StudioBar, projectLink, reportTab } from "./StudioBar";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
@@ -11,7 +12,6 @@ import {
   FileSearch,
   Workflow,
   X,
-  TriangleAlert,
   Database,
   Files,
 } from "lucide-react";
@@ -296,11 +296,12 @@ export function Projects() {
           </p>
         ) : (
           <>
-            <a className="ps-crumb" href="/">
-              Projects <ChevronRight /> {p.folder || "Server root"}
-            </a>
-            <div className="ps-row">
-              <h1>{p.name}</h1>
+            <div className="ps-row ps-project-heading">
+              <h1>{reportTab}</h1>
+              <span title={p.folder || "Server root"}>
+                <FolderOpen />
+                {p.folder || "Server root"}
+              </span>
               <button
                 className="ps-action"
                 disabled={busy || (!p.available && !running)}
@@ -400,22 +401,6 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
   };
   const removed =
     base?.files.filter((f) => !files.some((v) => v.path === f.path)) ?? [];
-  const findings = files
-    .flatMap((f) =>
-      [
-        ...(f.problem
-          ? [{ path: "File", message: f.problem, severity: "error", count: 1 }]
-          : []),
-        ...f.findings,
-      ].map((issue) => ({ ...issue, file: f.path }))
-    )
-    .sort((a, b) =>
-      a.severity === b.severity
-        ? b.count - a.count
-        : a.severity === "error"
-        ? -1
-        : 1
-    );
   const [versions, versionsSet] = useState<
     { revision: number; created: string; frozen: boolean }[]
   >([]);
@@ -529,41 +514,17 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                 ))}
               </div>
               <div className="ps-columns">
-                <section className="ps-box">
-                  <h2>
-                    <TriangleAlert />
-                    Findings
-                  </h2>
-                  {findings.slice(0, 8).map((f, i) => (
-                    <button
-                      className="ps-item"
-                      key={i}
-                      onClick={() => inspect(f.file)}
-                    >
-                      <span className={"ps-dot " + f.severity} />
-                      <div>
-                        <b>{f.path}</b>
-                        <small>
-                          {f.message} · {f.file}
-                        </small>
-                      </div>
-                      <b>× {fmt(f.count)}</b>
-                      <ChevronRight />
-                    </button>
-                  ))}
-                  {!findings.length && (
-                    <p>
-                      {files.length
-                        ? "No findings in analyzed files."
-                        : "No supported files in this directory."}
-                    </p>
-                  )}
-                  {findings.length > 8 && (
-                    <button onClick={() => inspect("")}>
-                      Inspect all files <ArrowRight />
-                    </button>
-                  )}
-                </section>
+                <Findings
+                  key={run.id}
+                  files={files}
+                  previous={previous}
+                  inspect={inspect}
+                  link={
+                    project.available
+                      ? link + "&editor&run=" + run.id
+                      : undefined
+                  }
+                />
                 <section className="ps-box">
                   <h2>
                     <Database />

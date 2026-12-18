@@ -11,10 +11,12 @@ import { request } from "./inventory";
 import { inspectIG } from "./engine";
 
 export function Builder({
+  get = request,
   build,
   ig,
   selected,
 }: {
+  get?: (route:string) => Promise<any>;
   build: (input: RecordState, ig?: RecordState, profile?: string) => void;
   ig?: RecordState;
   selected?: string;
@@ -34,7 +36,7 @@ export function Builder({
     choose("");
     ref.current?.showModal();
     try {
-      const result = await request("sources");
+      const result = await get("sources");
       const files: string[] = result.files.map((f: { path: string }) => f.path);
       list(files);
       choose(
@@ -42,7 +44,7 @@ export function Builder({
           files[0] ??
           "",
       );
-      if (!files.length) warn("No JSON files in the source directory.");
+      if (!files.length) warn("No available files. Run a source assessment first.");
     } catch {
       warn("Cannot read the source directory.");
     }
@@ -148,13 +150,13 @@ export function Builder({
             wait(true);
             warn("");
             try {
-              const input = await request(
+              const input = await get(
                 "sources/file?path=" + encodeURIComponent(name),
               );
               build({ name, input, status: name }, pkg, profile);
               ref.current?.close();
             } catch {
-              warn("Could not open this source. Check JSON and file size.");
+              warn("Could not open this source. Check the latest assessment.");
             } finally {
               wait(false);
             }

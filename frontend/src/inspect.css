@@ -50,25 +50,25 @@
 }
 .inspect-head,
 .footer {
-  padding: 15px;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line);
 }
 .inspect-head input {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 650;
   flex: 1;
 }
 .inspect-body {
   flex: 1;
-  padding: 18px;
+  padding: 13px;
   overflow: auto;
   overflow-wrap: anywhere;
 }
 .inspector p {
   padding: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  margin: 10px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 7px 0;
 }
 .inspector h3 {
   font-size: 13px;

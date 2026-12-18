@@ -1,3 +1,4 @@
+import { Review } from "./Findings";
 import { StudioBar } from "./StudioBar";
 import { Connections } from "./Connections";
 import { Projects } from "./Projects";
@@ -7,7 +8,7 @@ import { request } from "./inventory";
 import { McpSetup } from "./McpSetup";
 import { FrozenControls } from "./FrozenControls";
 import { Builder, Execution } from "./Workflow";
-import { Snowflake, PencilLine } from "lucide-react";
+import { Snowflake, PencilLine, Ellipsis } from "lucide-react";
 import { CoverageButton } from "./Heatmap";
 import { Cursor } from "./Loop";
 import { Inspector } from "./inspect";
@@ -63,7 +64,7 @@ const sources =
   params.has("analyze") ||
   params.has("demo");
 const storageKey = "fhir-pipeline:draft:v4";
-const fit = { padding: 48, maxZoom: 1.16 };
+const fit = { padding: 48, maxZoom: 0.94 };
 const dragKey = "application/x-pipeline-block";
 
 function load(): Pipeline {
@@ -187,12 +188,12 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   const [rev, setRev] = useState(workspace?.head ?? 0);
   const [saving, store] = useState(false);
   const [savedVersion, version] = useState(workspace?.revision ?? 0);
-  const [open, show] = useState(() => window.innerWidth > 800);
+  const [open, show] = useState(() => !workspace && window.innerWidth > 800);
   const [saved, save] = useState(false);
   const [editing, edit] = useState<string | undefined>(
     profiles
       ? "contract"
-      : workspace && params.has("file")
+      : workspace && params.has("file") && !params.has("finding")
       ? workspace.graph.nodes.find((n) => n.data.kind === "contract")?.id ??
         "summary"
       : sources
@@ -382,31 +383,48 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
         active={workspace ? "Pipeline" : "Editor"}
       />
       <header className={workspace ? "project-tools" : undefined}>
-        <input
-          className="title"
-          aria-label="Pipeline name"
-          readOnly={locked}
-          ref={title}
-          value={graph.title}
-          maxLength={48}
-          onChange={(e) => set({ ...graph, title: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-          onBlur={() => {
-            if (!graph.title.trim())
-              set({ ...graph, title: "Untitled pipeline" });
-          }}
-        />
-        <button
-          disabled={locked}
-          title="Rename pipeline"
-          onClick={() => title.current?.select()}
-        >
-          <Pencil />
-        </button>
+        {!workspace && (
+          <>
+            {" "}
+            <input
+              className="title"
+              aria-label="Pipeline name"
+              readOnly={locked}
+              ref={title}
+              value={graph.title}
+              maxLength={48}
+              onChange={(e) => set({ ...graph, title: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+              onBlur={() => {
+                if (!graph.title.trim())
+                  set({ ...graph, title: "Untitled pipeline" });
+              }}
+            />
+            <button
+              disabled={locked}
+              title="Rename pipeline"
+              onClick={() => title.current?.select()}
+            >
+              <Pencil />
+            </button>
+          </>
+        )}
         {workspace ? (
           <>
+            {!locked && !active && !rt.loop.session && (
+              <button
+                className="toggle-blocks"
+                title="Block library"
+                aria-label="Block library"
+                aria-pressed={open}
+                onClick={() => show(!open)}
+              >
+                <PanelLeft />
+                Blocks
+              </button>
+            )}
             <span className="status">
               {savedVersion ? "Version " + savedVersion : "New pipeline"}
             </span>
@@ -467,22 +485,25 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
             Analyze directory
           </button>
         )}
-        <button
-          disabled={locked}
-          title="Restore starter pipeline"
-          onClick={() => {
-            if (confirm("Replace this draft with the starter pipeline?")) {
-              rt.reset();
-              set(starter());
-              edit(undefined);
-              void flow.fitView(fit);
-            }
-          }}
-        >
-          <RotateCcw />
-        </button>
+        {!workspace && (
+          <button
+            disabled={locked}
+            title="Restore starter pipeline"
+            onClick={() => {
+              if (confirm("Replace this draft with the starter pipeline?")) {
+                rt.reset();
+                set(starter());
+                edit(undefined);
+                void flow.fitView(fit);
+              }
+            }}
+          >
+            <RotateCcw />
+          </button>
+        )}
         {!locked && !rt.busy && !rt.scan.folder && (
           <Builder
+            get={rt.scan.get}
             selected={
               rt.records[
                 nodes.find((n) => n.data.kind === "directory")?.id ?? ""
@@ -525,7 +546,57 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
             </>
           )}
         </button>
-        {!building && <FrozenControls rt={rt} graph={graph} />}
+        {workspace ? (
+          <>
+            <button
+              popoverTarget="workflow-options"
+              title="Pipeline options"
+              aria-label="Pipeline options"
+            >
+              <Ellipsis />
+            </button>
+            <div popover="auto" id="workflow-options">
+              <label>
+                Pipeline name{" "}
+                <input
+                  className="title"
+                  aria-label="Pipeline name"
+                  readOnly={locked}
+                  ref={title}
+                  value={graph.title}
+                  maxLength={48}
+                  onChange={(e) => set({ ...graph, title: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  onBlur={() => {
+                    if (!graph.title.trim())
+                      set({ ...graph, title: "Untitled pipeline" });
+                  }}
+                />
+              </label>
+              {!building && <FrozenControls rt={rt} graph={graph} />}
+              <button
+                disabled={locked}
+                title="Restore starter pipeline"
+                onClick={() => {
+                  if (
+                    confirm("Replace this draft with the starter pipeline?")
+                  ) {
+                    rt.reset();
+                    set(starter());
+                    edit(undefined);
+                    void flow.fitView(fit);
+                  }
+                }}
+              >
+                <RotateCcw /> Restore starter pipeline
+              </button>
+            </div>
+          </>
+        ) : (
+          !building && <FrozenControls rt={rt} graph={graph} />
+        )}
         {!workspace && !rt.scan.folder && !profiles && (
           <CoverageButton
             launch
@@ -562,6 +633,9 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
           {building ? "Building…" : rt.busy ? "Running…" : "Run pipeline"}
         </button>
       </header>
+      {workspace && params.has("file") && params.has("finding") && (
+        <Review workspace={workspace} rt={rt} />
+      )}
       <div className="workspace">
         {open && !locked && !active && !rt.loop.session && (
           <Palette add={add} close={() => show(false)} />
@@ -649,7 +723,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
                 <Background gap={20} size={1.2} color="#444859" />
               </ReactFlow>
             </Activity.Provider>
-            {!open && !locked && !active && (
+            {!workspace && !open && !locked && !active && (
               <button className="reopen toolbar" onClick={() => show(true)}>
                 <PanelLeft /> Blocks
               </button>
