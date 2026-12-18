@@ -69,15 +69,6 @@
   color: inherit;
   opacity: 1;
 }
-.cast-trace:has(.guide-board) > section {
-  overflow: auto;
-}
-@media (min-width: 851px) {
-  .cast-trace:has(.guide-board) {
-    grid-template-rows: auto minmax(0, 1fr) 56px;
-    height: 48%;
-  }
-}
 .server-check {
   display: grid;
   gap: 5px;

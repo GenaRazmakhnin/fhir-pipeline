@@ -38,9 +38,11 @@ export function ProfileFindings({ issues }: { issues: ProfileIssue[] }) {
 
 export function ValidationSummary({
   result,
+  compact,
   jump,
 }: {
   result: ValidationSnapshot;
+  compact?: boolean;
   jump?: (i: number) => void;
 }) {
   const modal = useRef<HTMLDialogElement>(null);
@@ -50,11 +52,15 @@ export function ValidationSummary({
       <div className="validation-brief">
         <button type="button" onClick={() => modal.current?.showModal()}>
           <b>Validation details ↗</b>
-          <span>
-            {base.checked} checked · {base.errors + result.errors} errors ·{" "}
-            {base.warnings + result.warnings} warnings
-          </span>
-          <small>{result.source?.path}</small>
+          {!compact && (
+            <>
+              <span>
+                {base.checked} checked · {base.errors + result.errors} errors ·{" "}
+                {base.warnings + result.warnings} warnings
+              </span>
+              <small>{result.source?.path}</small>
+            </>
+          )}
         </button>
         <dialog
           aria-label="Validation details"

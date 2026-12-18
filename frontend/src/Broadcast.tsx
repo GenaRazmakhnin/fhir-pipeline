@@ -3,7 +3,7 @@ import { validationTone, validationBadge, type ValidationSnapshot } from "./vali
 import { PanelResize } from "./PanelResize";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Link, useStudioLocation, useStudioNavigate } from "./navigation";
-import { Background, ReactFlow, ViewportPortal } from "@xyflow/react";
+import { Background, MarkerType, ReactFlow, ViewportPortal } from "@xyflow/react";
 import { Radio, RotateCcw, MousePointer2, Braces, X } from "lucide-react";
 import { library, nodeTypes, type Block, type Pipeline } from "./blocks";
 import { useEditorQuery } from "./EditorRoute";
@@ -11,6 +11,7 @@ import { projectLink, activityLink } from "./routes";
 import { request } from "./inventory";
 import { LiveMapping, type LiveDraft } from "./LiveMapping";
 import "./broadcast.css";
+import {liveLayout} from "./liveLayout";
 
 type Step = { node: string; title: string; detail: string; error: boolean };
 type RecordInfo = {
@@ -225,7 +226,7 @@ function Broadcast({
     done: number;
     total: number;
     status: string;
-    summary?: { errors: number; checked: number };
+    summary?: { errors: number; checked: number; validated?:boolean; records?:number; problems?:number };
   }>();
   const [progress, setProgress] = useState<{
     trace: string;
@@ -272,7 +273,7 @@ function Broadcast({
     <div className="studio cast">
       <div className="cast-bar">
         <Link to={projectLink(project, "Pipeline", query, editor)}>
-          ← Back to editor
+          ← Editor
         </Link>
         <span className={online ? "connected" : ""}>
           <Radio size={15} />
@@ -286,7 +287,7 @@ function Broadcast({
         </span>
         {frame && !pending && (
           <>
-            <b>{frame.path}</b>
+            <b title={frame.path}>{frame.path.split("/").at(-1)}</b>
             <small>
               v{frame.revision} · Snapshot #{frame.snapshot}
             </small>
@@ -296,7 +297,7 @@ function Broadcast({
           <Link className="minor" to={"?" + new URLSearchParams({
             project, editor:"", run:String(frame.snapshot), version:String(frame.revision),
             file:String(frame.file), contractType:""
-          })}>Open profile rules →</Link>
+          })}>Profile rules</Link>
         )}
         {trace && <Link to={url}>Follow live</Link>}
         {!pending && frame?.matrix && frame.draft && (
@@ -386,14 +387,14 @@ function Broadcast({
           <span>
             {pending.done} / {pending.total} files
           </span>
-          {pending.summary && (
+          {pending.summary?.validated===false ? <span>{pending.summary.records?.toLocaleString()} records · {pending.summary.problems} unreadable · Structure only</span> : pending.summary && (
             <span>
               {pending.summary.checked.toLocaleString()} checked ·{" "}
               {pending.summary.errors} errors
             </span>
           )}
           {frame && (
-            <Link style={{ color: "#c6baff" }} to={url + "&trace=" + frame.id}>
+            <Link style={{ color: "#5342b2" }} to={url + "&trace=" + frame.id}>
               View previous mapping
             </Link>
           )}
@@ -431,10 +432,12 @@ function Trace({
     [replay, play] = useState(false);
   const code = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLElement>(null);
+  const [narrow,compact]=useState(false);
+  const layout=liveLayout(f.graph,narrow);
   const fit = useRef(() => {});
   const selected = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const observer = new ResizeObserver(() => fit.current());
+    const observer = new ResizeObserver(([entry]) => {compact(entry.contentRect.width<580);fit.current()});
     observer.observe(canvas.current!);
     return () => observer.disconnect();
   }, []);
@@ -468,15 +471,16 @@ function Trace({
     ? f.graph.nodes.slice(0, index + 1)
     : f.graph.nodes;
   useEffect(() => {
-    if (f.assembly) {
+    if (f.assembly || layout) {
       const raf = requestAnimationFrame(() => fit.current());
       return () => cancelAnimationFrame(raf);
     }
-  }, [f.assembly, index]);
+  }, [f.assembly, f.assembly ? index : 0, narrow]);
   const validationResult = f.outputValidation ?? (f.routing?.resources ? f.routing : undefined);
   const report = validationResult && {...validationResult,source:{path:f.path,snapshot:f.snapshot,revision:f.revision}};
   const showReport = !!report && (index === end || step.node === report.node);
-  const nodes: Block[] = visible.map((node) => {
+  const nodes: Block[] = visible.map((node,i) => {
+    const place=layout?.[i];
     const action = trail.find((s) => s.node === node.id);
     const current = node.id === step.node;
     const validation = node.data.kind === "validate";
@@ -496,12 +500,14 @@ function Trace({
         : "");
     return {
       ...node,
+      position:place?.position??node.position,
       type: "block",
       width: 184,
       height: 100,
       measured: { width: 184, height: 100 },
       data: {
         ...node.data,
+        entry:place?.entry,exit:place?.exit,
         label: library[node.data.kind].title,
         validationTone: tone,
         live:
@@ -509,8 +515,8 @@ function Trace({
           (validation && (untested || !action) ? "Not run" : "") ||
           (validation && f.after && index === end ? "Output · " + f.after.errors + " errors" : "") ||
           result ||
-          action?.title ||
-          (node.data.kind === "server" ? "Manual delivery" : "—"),
+          (node.data.kind==="summary" && action?.title==="Input failed validation" ? "Source · "+(f.before?.errors??0)+" base errors" : action?.title) ||
+          (node.data.kind === "server" ? "Manual delivery" : "Not run"),
       },
       className: [
         current ? "cast-focus" : "",
@@ -526,9 +532,11 @@ function Trace({
     .filter((e) => !f.assembly || visible.some((n) => n.id === e.target))
     .map((e) => ({
       ...e,
-      animated: e.target === step.node,
+      type:layout?"straight":e.type,
+      markerEnd:layout ? {type:MarkerType.ArrowClosed,color:"#8793a9",width:16,height:16}:e.markerEnd,
+      animated: active && e.target === step.node,
       style: {
-        stroke: e.target === step.node ? "#a392ff" : "#606379",
+        stroke: e.target === step.node ? "#7566cf" : "#aab4c6",
         strokeDasharray: e.targetHandle === "context" ? "5 5" : undefined,
       },
     }));
@@ -542,6 +550,7 @@ function Trace({
         <div className="stage">
           <main ref={canvas}>
             <ReactFlow
+              key={narrow?"compact":"wide"}
               id="mcp-live-graph"
               onInit={(flow) => {
                 fit.current = () => {
@@ -569,7 +578,7 @@ function Trace({
                 if (i >= 0) jump(i);
               }}
             >
-              <Background color="#38394d" gap={20} />
+              <Background color="#d7dce6" gap={19} size={1.1} />
               {active && focus && (
                 <ViewportPortal>
                   <div
@@ -631,7 +640,20 @@ function Trace({
               )
             )}
           </div>
-          <ol>
+          {showReport && report && !draft && <div className="cast-verdict">
+            <div className="cast-total"><strong>{report.base.errors+report.errors}</strong> errors <span>· {report.base.checked} checked</span></div>
+            <div>FHIR {report.base.fhirVersion??"R4"}<b>{report.base.errors} errors</b></div>
+            {!!report.routes.length && <>
+              <div>Profiles<b>{report.resources.failed} / {report.resources.checked} failed</b></div>
+              <div>Routing<b>{report.resources.unmatched} unmatched{report.resources.conflicts?" · "+report.resources.conflicts+" conflicts":""}</b></div>
+            </>}
+            {showResult && f.kept!=null && <details className="run-coverage">
+              <summary>{+f.kept.toFixed(2)}% fields retained</summary>
+              {f.coverage?.map(c=><p key={c.path}>{c.path} · {c.before}/{c.total} → {c.after}/{c.outTotal}</p>)}
+            </details>}
+            <ValidationSummary result={report} compact jump={report.output ? undefined : i => jump(end - report.routes.length + i)}/>
+          </div>}
+          <ol aria-label="Run steps">
             {f.steps.map((s, i) => (
               <li key={i}>
                 <button
@@ -646,14 +668,14 @@ function Trace({
               </li>
             ))}
           </ol>
-          <section aria-live="polite" key={draft ? "mapping" : "step"}>
+          {(!showReport || draft) && <section aria-live="polite" key={draft ? "mapping" : "step"}>
             <b>{step.title}</b>
             {index !== proposalIndex && <p>{step.detail}</p>}
             {showReport && report && (
               <ValidationSummary result={report} jump={report.output ? undefined : i => jump(end - report.routes.length + i)} />
             )}
             {draft && <LiveMapping draft={draft} />}
-          </section>
+          </section>}
           {draft && (
             <button
               className="cast-code"
@@ -691,12 +713,12 @@ function Trace({
           <small>Draft v{f.revision} · No delivery</small>
         </div>
       ) : (
-        <div className="cast-results">
+        report && !f.draft ? null : <div className="cast-results">
           <span>
-            Errors{" "}
+            {report?"Base errors":"Errors"}{" "}
             <b>
               {f.before?.errors ?? "—"} →{" "}
-              {showResult ? f.after?.errors ?? "—" : "…"}
+              {showResult ? report?.base.errors ?? f.after?.errors ?? "—" : "…"}
             </b>
           </span>
           {showResult &&

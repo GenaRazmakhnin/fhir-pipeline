@@ -96,6 +96,8 @@ export type Block = Node<
     label: string;
     folded?: boolean;
     live?: string;
+    entry?: Position;
+    exit?: Position;
     validationTone?: string;
     sourcePath?: string;
   },
@@ -546,14 +548,13 @@ function BlockCard({ data, id }: NodeProps<Block>) {
       {!["input", "directory", "ig"].includes(kind) && (
         <Handle
           type="target"
-          position={
-            reverse
+          position={data.entry ?? (reverse
               ? kind === "transform"
                 ? Position.Top
                 : Position.Right
               : kind === "server"
               ? Position.Top
-              : Position.Left
+              : Position.Left)
           }
           title="Data input"
         />
@@ -607,14 +608,13 @@ function BlockCard({ data, id }: NodeProps<Block>) {
         <Handle
           type="source"
           id={folded && kind === "ig" ? "down" : undefined}
-          position={
-            reverse
+          position={data.exit ?? (reverse
               ? Position.Left
               : kind === "ig" ||
                 kind === "output" ||
                 (folded && kind === "mask")
               ? Position.Bottom
-              : Position.Right
+              : Position.Right)
           }
           className={kind === "ig" ? "ig-port" : ""}
           title={kind === "ig" ? "IG package" : "Data output"}
