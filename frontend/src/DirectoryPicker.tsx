@@ -9,6 +9,7 @@ export function DirectoryPicker({
   source: string;
 }) {
   const picker = useRef<HTMLInputElement>(null);
+  if (rt.nodes.some((n) => n.data.sourcePath)) return null;
   function change(files: File[]) {
     rt.patch(source, { input: undefined, name: undefined });
     rt.scan.choose(files);

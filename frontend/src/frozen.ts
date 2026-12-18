@@ -14,7 +14,10 @@ const config = z.object({
   pass: z.boolean().optional(),
   profile: text.optional(),
   declare: z.boolean().optional(),
-  connection: z.string().regex(/^(default|aidbox|fhir-[a-f0-9]{32})$/).optional(),
+  connection: z
+    .string()
+    .regex(/^(default|aidbox|fhir-[a-f0-9]{32})$/)
+    .optional(),
   archive: checksum.optional(),
   contract: z
     .object({
@@ -70,13 +73,19 @@ const config = z.object({
 });
 const schema = z.object({
   format: z.literal("fhir-pipeline/frozen-1"),
-  topology: text,
+  topology: z.string().max(1048576),
   archives: z.record(checksum, z.string()),
   settings: z.record(text, config),
 });
 function topology(graph: Pipeline) {
   return JSON.stringify([
-    graph.nodes.map((n) => [n.id, n.data.kind]).sort(),
+    graph.nodes
+      .map((n) =>
+        n.data.sourcePath
+          ? [n.id, n.data.kind, n.data.sourcePath]
+          : [n.id, n.data.kind],
+      )
+      .sort(),
     graph.edges.map((e) => [e.source, e.target, e.targetHandle ?? ""]).sort(),
   ]);
 }

@@ -1,3 +1,4 @@
+import { ErrorMatrix } from "./ErrorMatrix";
 import type { Connection } from "./Connections";
 import { DependencyPicker, ProfileSummary } from "./ProfileSummary";
 import { ProfileEditor } from "./ProfileEditor";
@@ -211,11 +212,19 @@ function Source({ node, rt }: Props) {
                       <button
                         className={r?.name === f.path ? "chosen" : ""}
                         disabled={!!rt.busy}
-                        onClick={() => load(f.path)}
+                        onClick={() => {
+                          const pinned = rt.pinnedSource(f.path);
+                          if (pinned) rt.edit(pinned);
+                          else void load(f.path);
+                        }}
                       >
                         <FileJson />
                         <span title={f.path}>{f.path}</span>
-                        <small>{Math.ceil(f.size / 1024)} KB</small>
+                        <small>
+                          {rt.pinnedSource(f.path)
+                            ? "Pinned ↗"
+                            : Math.ceil(f.size / 1024) + " KB"}
+                        </small>
                       </button>
                     </div>
                   ))}
@@ -512,11 +521,10 @@ export function Inspector(
   const input = rt.upstream(id);
   const pkg = rt.context(id);
   const snapshot =
-    kind === "contract" &&
+    (kind === "contract" || kind === "mask") &&
     input === undefined &&
-    parent?.data.kind === "summary" &&
-    parent.id === rt.scan.state?.id
-      ? rt.scan.state.report
+    rt.ancestors(id).some((n) => n.data.kind === "summary")
+      ? rt.reportFor(id)
       : undefined;
   const snapshotGroups = useMemo(
     () => snapshot && snapshotContractGroups(snapshot.files),
@@ -574,7 +582,7 @@ export function Inspector(
         />
         <button
           title="Delete block"
-          disabled={rt.frozen}
+          disabled={rt.frozen || !!rt.busy}
           onClick={props.remove}
         >
           <Trash2 />
@@ -591,7 +599,25 @@ export function Inspector(
       </div>
       <div className="inspect-body">
         {(error || r.error) && <div className="bad">{error || r.error}</div>}
-        {(kind === "input" || kind === "directory") && <Source {...props} />}
+        {node.data.sourcePath ? (
+          <div className="qa">
+            <h3>Pinned source</h3>
+            <p>{node.data.sourcePath}</p>
+            <p>
+              This branch reads only this file from the project snapshot. Manage
+              pinned files under Sources.
+            </p>
+            <button
+              className="minor"
+              disabled={!!rt.busy}
+              onClick={() => void rt.run(node)}
+            >
+              Load snapshot file
+            </button>
+          </div>
+        ) : (
+          (kind === "input" || kind === "directory") && <Source {...props} />
+        )}
         {kind === "ig" && rt.frozen && (
           <p>{r.ig?.name ?? "Base R4"} · Frozen</p>
         )}
@@ -738,6 +764,7 @@ export function Inspector(
           ) : (
             <MaskEditor
               input={input}
+              snapshotGroups={snapshotGroups}
               config={r.mask}
               onChange={(mask) => rt.patch(id, { mask })}
               report={r.maskReport}
@@ -855,6 +882,13 @@ export function Inspector(
         )}
         {kind === "validate" && (
           <>
+            {r.report && (
+              <ErrorMatrix
+                report={r.report}
+                input={input}
+                profiles={r.profiles}
+              />
+            )}
             <h3>{active ? "Additional profile" : "Validation profile"}</h3>
             <select
               className="field"
@@ -985,7 +1019,9 @@ export function Inspector(
                 disabled={!!rt.busy}
                 onClick={() =>
                   kind === "directory" && next.data.kind === "summary"
-                    ? (go(next.id), rt.scan.start(next.id))
+                    ? node.data.sourcePath
+                      ? go(next.id)
+                      : (go(next.id), rt.scan.start(next.id))
                     : rt.run(next)
                 }
               >

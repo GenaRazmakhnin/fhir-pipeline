@@ -1,3 +1,11 @@
+import { SourceBranches } from "./SourceBranches";
+import {
+  addBranches,
+  removeBranch,
+  branchNodes,
+  branchTarget,
+  sourcesOf,
+} from "./branches";
 import { useBroadcast } from "./Broadcast";
 import { Link, useLocation, useBlocker } from "react-router";
 import { EditorRoute, useEditorQuery } from "./EditorRoute";
@@ -196,6 +204,13 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   const [graph, set] = useState(
     () => workspace?.graph ?? load(profiles, sources)
   );
+  const roots = sourcesOf(graph);
+  const [currentSource, pickSource] = useState(
+    workspace?.selectedSource ?? roots[0]?.id
+  );
+  const sourceId =
+    roots.find((n) => n.id === currentSource)?.id ?? roots[0]?.id;
+  const branch = roots.length > 1 ? branchNodes(graph, sourceId) : graph.nodes;
   const [rev, setRev] = useState(workspace?.head ?? 0);
   const [saving, store] = useState(false);
   const [savedVersion, version] = useState(workspace?.revision ?? 0);
@@ -207,8 +222,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
       : workspace &&
         (params.has("file") || params.has("contractType")) &&
         !params.has("finding")
-      ? workspace.graph.nodes.find((n) => n.data.kind === "contract")?.id ??
-        "summary"
+      ? branch.find((n) => n.data.kind === "contract")?.id ?? "summary"
       : sources
       ? "summary"
       : undefined
@@ -220,7 +234,16 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   const canvas = useRef<HTMLElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const { nodes, edges } = graph;
-  const rt = useRuntime(graph, edit, workspace?.get);
+  function selectNode(id?: string) {
+    if (id && roots.length > 1) {
+      const source = roots.find((root) =>
+        branchNodes(graph, root.id).some((n) => n.id === id)
+      );
+      if (source) pickSource(source.id);
+    }
+    edit(id);
+  }
+  const rt = useRuntime(graph, selectNode, workspace?.get);
   useEffect(() => {
     if (!workspace) return;
     if (workspace.frozen) rt.restore(workspace.settings);
@@ -238,7 +261,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
       !route.state?.openContract
     )
       return;
-    const target = nodes.find((n) => n.data.kind === "contract");
+    const target = branch.find((n) => n.data.kind === "contract");
     if (target) {
       focusContract(params.get("contractType") ?? undefined);
       edit(target.id);
@@ -379,16 +402,30 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   const visible = !!active;
   useEffect(() => {
     const timer = setTimeout(
-      () => void flow.fitView({ ...fit, duration: 170 }),
+      () =>
+        void flow.fitView({
+          ...fit,
+          duration: 170,
+          ...(visible &&
+          roots.length > 1 &&
+          branch.some((n) => n.id === editing)
+            ? { nodes: branch }
+            : {}),
+        }),
       70
     );
     return () => clearTimeout(timer);
-  }, [visible, open, flow, !!rt.loop.session, locked]);
+  }, [
+    visible,
+    open,
+    flow,
+    !!rt.loop.session,
+    locked,
+    roots.length,
+    visible ? sourceId : "",
+  ]);
   function start() {
-    const end =
-      nodes.find((n) => n.data.kind === "output") ??
-      nodes.find((n) => n.data.kind === "validate") ??
-      nodes.at(-1);
+    const end = branchTarget(branch);
     if (end) void rt.run(end);
   }
   useEffect(() => {
@@ -402,7 +439,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   }, [json]);
 
   function add(kind: Kind, event?: DragEvent) {
-    if (locked) return;
+    if (locked || rt.busy) return;
     const rect = canvas.current!.getBoundingClientRect();
     const { x, y } = flow.screenToFlowPosition({
       x: event?.clientX ?? rect.left + rect.width / 2,
@@ -473,6 +510,45 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
                 <PanelLeft />
                 Blocks
               </button>
+            )}
+            {workspace.report && !rt.scan.folder && (
+              <SourceBranches
+                report={workspace.report}
+                graph={graph}
+                active={sourceId}
+                locked={locked}
+                busy={!!rt.busy || saving || !!rt.loop.session}
+                select={(id) => {
+                  pickSource(id);
+                  edit(undefined);
+                  void flow.fitView({
+                    ...fit,
+                    nodes: branchNodes(graph, id),
+                    duration: 200,
+                  });
+                }}
+                add={(paths) => {
+                  const next = addBranches(graph, starter(), paths);
+                  set(next);
+                  pickSource(next.nodes[graph.nodes.length]?.id ?? sourceId);
+                  edit(undefined);
+                  show(false);
+                }}
+                remove={(id) => {
+                  try {
+                    set(removeBranch(graph, id));
+                    edit(undefined);
+                  } catch {
+                    alert(
+                      "Disconnect shared blocks before removing this branch."
+                    );
+                  }
+                }}
+                runAll={() => {
+                  edit(undefined);
+                  void rt.runPinned();
+                }}
+              />
             )}
             <span className="status">
               {savedVersion ? "Version " + savedVersion : "New pipeline"}
@@ -550,7 +626,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
             <RotateCcw />
           </button>
         )}
-        {!locked && !rt.busy && !rt.scan.folder && (
+        {roots.length <= 1 && !locked && !rt.busy && !rt.scan.folder && (
           <Builder
             get={rt.scan.get}
             selected={
@@ -578,7 +654,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
           title={
             rt.frozen
               ? "Resume editing"
-              : "Run a single pipeline through successful validation first. Locks rules and mapping until reload."
+              : "Validate every source branch successfully before freezing."
           }
           disabled={!!rt.busy || building || (!rt.frozen && !rt.canFreeze)}
           onClick={rt.freeze}
@@ -679,7 +755,13 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
           onClick={start}
         >
           <Play />
-          {building ? "Building…" : rt.busy ? "Running…" : "Run pipeline"}
+          {building
+            ? "Building…"
+            : rt.busy
+            ? "Running…"
+            : roots.length > 1
+            ? "Run source"
+            : "Run pipeline"}
         </button>
       </header>
       {workspace && params.has("file") && params.has("finding") && (
@@ -689,7 +771,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
         {open && !locked && !active && !rt.loop.session && (
           <Palette add={add} close={() => show(false)} />
         )}
-        <div className="stage">
+        <div className={roots.length > 1 ? "stage multi-stage" : "stage"}>
           <main
             className={building ? "building" : ""}
             ref={canvas}
@@ -725,14 +807,16 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
                       : ""),
                 }))}
                 nodesDraggable={!locked}
-                nodesConnectable={!locked}
+                nodesConnectable={!locked && !rt.busy}
                 nodeTypes={nodeTypes}
                 fitView
                 fitViewOptions={fit}
                 minZoom={0.15}
                 maxZoom={2}
                 deleteKeyCode={
-                  !foreground || locked ? null : ["Backspace", "Delete"]
+                  !foreground || locked || rt.busy
+                    ? null
+                    : ["Backspace", "Delete"]
                 }
                 edgesReconnectable={false}
                 onNodesChange={(changes) =>
@@ -763,7 +847,9 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
                 }
                 onNodeClick={(_, n) =>
                   !building &&
-                  edit(rt.loop.session?.running ? rt.loop.session.job.id : n.id)
+                  selectNode(
+                    rt.loop.session?.running ? rt.loop.session.job.id : n.id
+                  )
                 }
                 onPaneClick={() => {
                   if (!rt.loop.session?.running) edit(undefined);
@@ -785,14 +871,16 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
               </div>
             )}
             <Zoom />
-            <div className="legend">
-              <i />
-              Data
-              <i />
-              IG context
-            </div>
+            {roots.length <= 1 && (
+              <div className="legend">
+                <i />
+                Data
+                <i />
+                IG context
+              </div>
+            )}
           </main>
-          <Execution rt={rt} go={edit} />
+          <Execution rt={rt} go={selectNode} />
         </div>
         {active && (
           <Inspector
@@ -802,7 +890,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
             node={active}
             nodes={nodes}
             rt={rt}
-            go={edit}
+            go={selectNode}
             rename={(label) => flow.updateNodeData(active.id, { label })}
             remove={() => {
               void flow.deleteElements({ nodes: [active] });

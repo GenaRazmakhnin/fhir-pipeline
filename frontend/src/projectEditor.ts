@@ -1,3 +1,4 @@
+import { sourceForFile } from "./branches";
 import { parse } from "./localSources";
 import { request } from "./inventory";
 import { starter, kinds, type Pipeline } from "./blocks";
@@ -96,12 +97,15 @@ export async function openProject(id: string, q: URLSearchParams) {
       graph.edges.push(...full.edges.slice(1));
     }
   }
+  let selectedSource: string | undefined;
   if (q.has("file")) {
     const index = Number(q.get("file"));
     const input = await read(index);
     const file = files[index];
-    const node = graph.nodes.find((n) => n.data.kind === "directory");
-    if (!node) throw Error("Add a directory block before opening a file.");
+    const node = sourceForFile(graph, file.path);
+    if (!node)
+      throw Error("Select a file with exactly one matching source branch.");
+    selectedSource = node.id;
     settings[node.id] = {
       ...settings[node.id],
       input,
@@ -111,6 +115,7 @@ export async function openProject(id: string, q: URLSearchParams) {
   }
   return {
     id,
+    selectedSource,
     name: project.name as string,
     get,
     graph,

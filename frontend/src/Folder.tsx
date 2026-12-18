@@ -1,3 +1,4 @@
+import { ErrorMatrix } from "./ErrorMatrix";
 import { CompletenessBoard, SnapshotBoard } from "./CompletenessBoard";
 import { useEditorQuery } from "./EditorRoute";
 import { DirectoryPicker } from "./DirectoryPicker";
@@ -344,7 +345,12 @@ export function Folder({
   id: string;
 }) {
   const [showBoard, board] = useState(false);
-  const scan = rt.scan.state?.id === id ? rt.scan.state : undefined;
+  const pinned = rt.parent(id)?.data.sourcePath;
+  const scan = pinned
+    ? undefined
+    : rt.scan.state?.id === id
+    ? rt.scan.state
+    : undefined;
   const [focus, set] = useState<string>();
   const [proposal, receive] = useState<{ file: string; time: string } | null>(
     null
@@ -352,10 +358,26 @@ export function Folder({
   const target = rt.nodes.find(
     (n) => n.data.kind === "contract" && rt.parent(n.id)?.id === id
   );
-  const report = scan?.report;
+  const report = pinned ? rt.reportFor(id) : scan?.report;
+  async function openContract(file?: string, type?: string) {
+    const dest = (file && rt.pinnedSource(file)) || source;
+    const block = rt.nodes.find(
+      (n) =>
+        n.data.kind === "contract" && rt.ancestors(n.id).at(-1)?.id === dest
+    );
+    if (!block) throw Error("No contract on the selected branch.");
+    const input = file
+      ? await rt.scan.get("sources/file?path=" + encodeURIComponent(file))
+      : undefined;
+    rt.patch(dest, { input, name: file, status: file });
+    focusContract(type);
+    board(false);
+    set(undefined);
+    rt.edit(block.id);
+  }
   useEffect(() => {
     receive(null);
-    if (!report || rt.scan.folder || rt.frozen) return;
+    if (pinned || !report || rt.scan.folder || rt.frozen) return;
     let live = true;
     const check = () =>
       request("agent")
@@ -399,7 +421,7 @@ export function Folder({
     files.reduce((n, f) => n + f[key], 0);
   return (
     <div className="qa">
-      <DirectoryPicker rt={rt} source={source} />
+      {!pinned && <DirectoryPicker rt={rt} source={source} />}
       {follow && !rt.scan.folder && !followed.current && (
         <div className="audit-entry">
           <b>Live MCP review · {follow}</b>
@@ -412,8 +434,8 @@ export function Folder({
           </p>
         </div>
       )}
-      <h3>Directory assessment</h3>
-      {!rt.scan.folder && (
+      <h3>{pinned ?? "Directory assessment"}</h3>
+      {!pinned && !rt.scan.folder && (
         <a className="minor" href="?profiles" target="_blank" rel="noopener">
           Explore Observation profiles ↗
         </a>
@@ -437,20 +459,23 @@ export function Folder({
         </>
       ) : (
         <div className="qa-actions">
-          <button
-            className="primary"
-            disabled={!!rt.busy}
-            onClick={() => rt.scan.start(id)}
-          >
-            <ScanSearch />
-            {report ? "Rescan" : "Run analysis"}
-          </button>
+          {!pinned && (
+            <button
+              className="primary"
+              disabled={!!rt.busy}
+              onClick={() => rt.scan.start(id)}
+            >
+              <ScanSearch />
+              {report ? "Rescan" : "Run analysis"}
+            </button>
+          )}
           {report && (
             <>
               <button className="minor" onClick={() => set("")}>
                 <Maximize2 />
                 Report
               </button>
+              <ErrorMatrix files={report.files} />
               <Pdf report={report} />
             </>
           )}
@@ -489,20 +514,7 @@ export function Folder({
               close={() => board(false)}
               onContract={
                 target && !rt.busy && !rt.frozen
-                  ? async (type, file) => {
-                      const input = file
-                        ? await rt.scan.get(
-                            "sources/file?path=" + encodeURIComponent(file.path)
-                          )
-                        : undefined;
-                      rt.patch(source, {
-                        input,
-                        name: file?.path,
-                        status: file?.path,
-                      });
-                      focusContract(type);
-                      rt.edit(target.id);
-                    }
+                  ? (type, file) => openContract(file?.path, type)
                   : undefined
               }
             />
@@ -544,14 +556,7 @@ export function Folder({
           report={report}
           useFile={
             target && !rt.frozen && !rt.busy
-              ? async (file) => {
-                  const input = await rt.scan.get(
-                    "sources/file?path=" + encodeURIComponent(file)
-                  );
-                  rt.patch(source, { input, name: file, status: file });
-                  set(undefined);
-                  rt.edit(target.id);
-                }
+              ? (file) => openContract(file)
               : undefined
           }
           focus={focus || undefined}

@@ -90,7 +90,13 @@ export const library = {
 export type Kind = keyof typeof library;
 export const kinds = Object.keys(library) as Kind[];
 export type Block = Node<
-  { kind: Kind; label: string; folded?: boolean; live?: string },
+  {
+    kind: Kind;
+    label: string;
+    folded?: boolean;
+    live?: string;
+    sourcePath?: string;
+  },
   "block"
 >;
 export type Pipeline = { title: string; nodes: Block[]; edges: Edge[] };
@@ -197,8 +203,8 @@ const Coverage = memo(function Coverage({
           mean === 1
             ? "100%"
             : mean > 0.999
-              ? ">99.9%"
-              : (100 * mean).toFixed(1) + "%";
+            ? ">99.9%"
+            : (100 * mean).toFixed(1) + "%";
         return (
           <div
             key={g.type}
@@ -232,7 +238,14 @@ function blockInfo(
 ) {
   const r = rt.records[id];
   const scan = rt.scan.state;
-  const summary = scan?.id === id ? scan : undefined;
+  const pinned = rt.nodes.find((n) => n.id === id)?.data.sourcePath;
+  const bound = rt.parent(id)?.data.sourcePath;
+  const summary =
+    bound && scan
+      ? { ...scan, report: rt.reportFor(id) }
+      : scan?.id === id
+      ? scan
+      : undefined;
   const failed = r?.error || failedMap || summary?.error;
   const done = r?.output !== undefined;
   const pending = {
@@ -245,8 +258,8 @@ function blockInfo(
       detail: summary?.error
         ? "Scan interrupted"
         : failedMap
-          ? "FML draft failed"
-          : "Open for details",
+        ? "FML draft failed"
+        : "Open for details",
       status: "Failed",
       tone: "rejected",
     };
@@ -255,6 +268,17 @@ function blockInfo(
     case "input": {
       const report =
         scan && rt.parent(scan.id)?.id === id ? scan.report : undefined;
+      if (pinned) {
+        const f = scan?.report?.files.find((f) => f.path === pinned);
+        return {
+          detail: pinned,
+          status:
+            f && !f.problem
+              ? f.kind + " · " + sizeLabel(f.size)
+              : "File unavailable",
+          tone: f && !f.problem ? "finished" : "rejected",
+        };
+      }
       const file = report?.files.find((f) => f.path === r?.name);
       if (r?.input !== undefined)
         return {
@@ -325,11 +349,11 @@ function blockInfo(
           " · " +
           count(rules?.length ?? 0, "rule")
         : r?.contract
-          ? count(
-              r.contract.rules.filter((x) => x.enabled).length,
-              "resource type",
-            )
-          : "Select fields & profiles";
+        ? count(
+            r.contract.rules.filter((x) => x.enabled).length,
+            "resource type",
+          )
+        : "Select fields & profiles";
       if (report?.violations)
         return {
           detail,
@@ -355,8 +379,8 @@ function blockInfo(
         status: done
           ? "Contract met"
           : r?.contract || r?.policy
-            ? "Configured"
-            : "Pending",
+          ? "Configured"
+          : "Pending",
         tone: done ? "finished" : "idle",
       };
     }
@@ -379,8 +403,8 @@ function blockInfo(
         tone: r.maskReport?.invalidDates
           ? "attention"
           : done
-            ? "finished"
-            : "idle",
+          ? "finished"
+          : "idle",
       };
     case "validate": {
       const report = draft ?? r?.report;
@@ -401,13 +425,13 @@ function blockInfo(
             (errors
               ? count(errors, "error")
               : warnings
-                ? count(warnings, "warning")
-                : "Passed"),
+              ? count(warnings, "warning")
+              : "Passed"),
           tone: !report.valid
             ? "rejected"
             : warnings
-              ? "attention"
-              : "finished",
+            ? "attention"
+            : "finished",
         };
       }
       return {
@@ -506,8 +530,8 @@ function BlockCard({ data, id }: NodeProps<Block>) {
                 ? Position.Top
                 : Position.Right
               : kind === "server"
-                ? Position.Top
-                : Position.Left
+              ? Position.Top
+              : Position.Left
           }
           title="Data input"
         />
@@ -565,10 +589,10 @@ function BlockCard({ data, id }: NodeProps<Block>) {
             reverse
               ? Position.Left
               : kind === "ig" ||
-                  kind === "output" ||
-                  (folded && kind === "mask")
-                ? Position.Bottom
-                : Position.Right
+                kind === "output" ||
+                (folded && kind === "mask")
+              ? Position.Bottom
+              : Position.Right
           }
           className={kind === "ig" ? "ig-port" : ""}
           title={kind === "ig" ? "IG package" : "Data output"}

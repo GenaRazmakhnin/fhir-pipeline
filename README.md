@@ -82,6 +82,16 @@ Use **Build snapshot contract** to review field rules across the analyzed files,
 
 In the [live US Core example](http://127.0.0.1:5173/?profiles&live), open **Decisions → Routing map** to review overlapping rules. The counts include fallback matches when no specific profile matched and exclude common profiles. The overlap count is measured before applying the tie-breaking policy. Select a condition to edit it. Shared conditions affect all linked rules. For inputs above 200 resources use **Simulate** to refresh the counts.
 
+## Multiple sources, privacy and validation
+
+From a scanned server project, open **Pipeline → + Sources** and pin one or more files from the snapshot. Each adds an independent row of blocks. Select a source in the toolbar to focus its row and use **Run source**, or **Run pinned** to run the pinned rows in sequence through output without delivery. The original directory branch handles other files. The graph stores relative paths and settings. Save a version to persist edits.
+
+In MCP Live and server replay an exact relative path wins over the unbound source. Duplicate bindings, ambiguous defaults and data merges are rejected. Freeze requires successful validation on every branch, including the original one. The server currently accepts up to 128 nodes and 256 edges per graph. All branches share one project's source directory.
+
+Open **Mask fields → Privacy preview** to try a policy on invented examples. The examples use the masking engine. Editing a strategy changes the draft immediately. A preset replaces that branch's policy for all its resource types. Review free text and extensions separately. Masking alone does not guarantee anonymization.
+
+**Validation matrix** is available on the project report, in Analyze source and after Validate. Select a cell to inspect grouped paths, counts and suggested remedies. Categories are inferred from diagnostic codes and messages. Counts are findings, so a single record can contribute several. The snapshot also reports distinct resources with errors.
+
 ## Profile decisions in Data contract
 
 Open [the US Core demo](http://127.0.0.1:5173/?profiles) or [a valid control](http://127.0.0.1:5173/?profiles=valid). These shortcuts use the starter graph, the bundled US Core 6.1.0 archive, and the synthetic JSON files in examples/sources. Set FHIR_SOURCE_DIR accordingly. The failing collection has five Observations plus the Bundle. Expect 6 base checks, 8 profile checks, 2 resources failing profile checks, 1 ambiguity and 1 missing specialized assignment. See **Validate → Profile report** for provenance, rules and a PDF.

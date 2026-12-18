@@ -25,36 +25,6 @@
 .mask-filters > * {
   flex: 1;
 }
-.mask-list {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  max-height: 350px;
-  overflow: auto;
-}
-.mask-list > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 42px 105px;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  font-size: 12px;
-  min-height: 40px;
-}
-.mask-list > div + div {
-  border-top: 1px solid var(--line);
-}
-.mask-list small {
-  text-align: right;
-  color: #65677d;
-  font-size: 11px;
-}
-.mask-list .masked {
-  background: #f6f3ff;
-  color: #5942bf;
-}
-.mask-list span {
-  padding-left: 7px;
-}
 .mask-editor .line {
   font-size: 12px;
   padding: 5px 0;
@@ -62,9 +32,180 @@
 .mask-editor .line span {
   white-space: nowrap;
 }
-.mask-shape summary {
-  cursor: pointer;
-  color: var(--purple);
-  margin-top: 12px;
-  font-weight: 550;
+.privacy-board {
+  width: min(1200px, 96vw);
+  height: min(810px, 93dvh);
+  margin: auto;
+  border: 0;
+  border-radius: 16px;
+  color: #1f2b46;
+  background: white;
+  padding: 0;
+  overflow: hidden;
+  font-size: 13px;
+  white-space: normal;
+}
+.privacy-board::backdrop {
+  background: #101c3b88;
+  backdrop-filter: blur(3px);
+}
+.privacy-board[open] {
+  display: flex;
+  flex-direction: column;
+}
+.privacy-head {
+  display: flex;
+  align-items: center;
+  padding: 14px 22px;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.privacy-head strong {
+  font-size: 18px;
+}
+.privacy-head span {
+  margin-left: auto;
+  font-size: 12px;
+  color: #465c7b;
+}
+.privacy-grid {
+  display: grid;
+  grid-template-columns: 258px minmax(0, 1fr);
+  gap: 18px;
+  padding: 18px;
+  flex: 1;
+  min-height: 0;
+}
+.privacy-options {
+  overflow: auto;
+}
+.privacy-options p {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.privacy-options .mask-link {
+  margin: 12px 0;
+}
+.privacy-options h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.privacy-options .mask-presets button {
+  font-size: 12px;
+  padding: 7px;
+}
+.privacy-main {
+  background: #142747;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: #d6e6ff;
+  min-height: 0;
+}
+.privacy-main .mask-filters {
+  padding: 12px;
+  gap: 10px;
+  margin: 0;
+}
+.privacy-main .mask-filters :is(select, input:not([type="checkbox"])),
+.mask-editor .privacy-row select {
+  background: #0e203b;
+  border: 1px solid #405879;
+  color: #e1edff;
+  padding: 7px;
+  font-size: 12px;
+}
+.privacy-main .mask-filters input::placeholder {
+  color: #a5bbdf;
+}
+.privacy-scroll {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  font-variant-numeric: tabular-nums;
+}
+.privacy-scroll p {
+  color: #b5cbea;
+  margin: 16px;
+}
+.privacy-row {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.45fr) 48px 1fr 108px 1.15fr;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 12px;
+  min-width: 600px;
+  font: 12px ui-monospace, monospace;
+  border-top: 1px solid #2c4263;
+}
+.privacy-row button {
+  color: inherit;
+  white-space: normal;
+  min-width: 0;
+  justify-content: flex-start;
+  font: inherit;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 6px;
+  gap: 6px;
+}
+.privacy-row button:hover:not(:disabled) {
+  background: #304d78;
+}
+.privacy-name svg {
+  flex-shrink: 0;
+}
+.privacy-dot {
+  width: 5px;
+  height: 5px;
+  flex-shrink: 0;
+  margin: 5px;
+  border-radius: 50%;
+  background: #7995bc;
+}
+.privacy-row[data-masked="true"] {
+  background: #20395c;
+}
+.privacy-row[data-masked="true"] .privacy-result {
+  color: #86e2d7;
+}
+.privacy-row button:disabled {
+  opacity: 0.8;
+}
+.privacy-row > span,
+.privacy-heading,
+.privacy-caption {
+  font: 12px Inter, sans-serif;
+  color: #bad0f0;
+}
+.privacy-heading {
+  position: sticky;
+  top: 0;
+  background: #1f365a;
+  z-index: 1;
+  padding-block: 10px;
+}
+.privacy-caption {
+  padding: 12px 16px;
+  border-top: 1px solid #395273;
+}
+.mask-open {
+  width: 100%;
+  justify-content: center;
+}
+@media (max-width: 900px) {
+  .privacy-grid {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .privacy-options {
+    overflow: visible;
+  }
+  .privacy-main {
+    min-height: 64dvh;
+  }
 }

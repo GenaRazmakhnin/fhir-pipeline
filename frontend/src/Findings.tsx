@@ -137,7 +137,9 @@ export function Review({
   const query = useEditorQuery();
   const file = workspace.report?.files[Number(query.get("file"))];
   const issue = file?.findings[Number(query.get("finding"))];
-  const source = workspace.graph.nodes.find((n) => n.data.kind === "directory");
+  const source = workspace.graph.nodes.find(
+    (n) => n.id === workspace.selectedSource
+  );
   const targets = rt.nodes.filter(
     (n) =>
       n.data.kind === "validate" && rt.ancestors(n.id).at(-1)?.id === source?.id

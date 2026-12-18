@@ -1,3 +1,10 @@
+import {
+  scopedReport,
+  branchNodes,
+  branchTarget,
+  sourcesOf,
+  sourceForFile,
+} from "./branches";
 import { expandFml } from "./conditions.ts";
 import { reviewKey } from "./reviewKey";
 import { checkProfiles } from "./profiles";
@@ -51,7 +58,11 @@ export function parse(raw: string) {
   if (!raw.trim()) throw new Error("Choose a JSON file or paste JSON first.");
   return JSON.parse(raw.replace(/^\uFEFF/, ""));
 }
-export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?:Parameters<typeof useAssessment>[0]) {
+export function useRuntime(
+  graph: Pipeline,
+  edit: (id?: string) => void,
+  reader?: Parameters<typeof useAssessment>[0],
+) {
   const scan = useAssessment(reader);
   const loop = useIterations((id, entry) => {
     const name = entry.name ?? records[ancestors(id).at(-1)?.id ?? ""]?.name;
@@ -91,7 +102,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
     }
   }
   const signature = JSON.stringify([
-    nodes.map((n) => n.id),
+    nodes.map((n) => [n.id, n.data.kind, n.data.sourcePath]),
     edges.map((e) => [e.source, e.target, e.targetHandle]),
   ]);
   function incoming(id: string, context = false) {
@@ -125,19 +136,51 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
       0,
     );
   }
-  const target =
-    nodes.find((n) => n.data.kind === "output") ??
-    nodes.find((n) => n.data.kind === "validate");
-  const path = target ? [target, ...ancestors(target.id)] : [];
-  const check = path.find((n) => !["output", "summary"].includes(n.data.kind));
+  function reportFor(id: string) {
+    const node = nodes.find((n) => n.id === id);
+    const source = ancestors(id).at(-1) ?? node;
+    const path = source?.data.sourcePath;
+    const state = scan.state;
+    if (!state?.report || !source || source.data.kind !== "directory") return;
+    if (!path && parent(state.id)?.id !== source.id) return;
+    return scopedReport(state.report, path);
+  }
+  const roots = sourcesOf(graph);
+  const validated = new Set<string>();
   const canFreeze =
-    !!target &&
-    !!records[target.id]?.status &&
-    check?.data.kind === "validate" &&
-    records[check.id]?.report?.valid === true &&
-    !violations(target.id) &&
+    !!roots.length &&
+    roots.filter((n) => !n.data.sourcePath).length <= 1 &&
+    roots.every((source) => {
+      if (
+        source.data.sourcePath &&
+        sourceForFile(graph, source.data.sourcePath) !== source
+      )
+        return false;
+      const target = branchTarget(branchNodes(graph, source.id));
+      const path = target ? [target, ...ancestors(target.id)] : [];
+      const check = path.find(
+        (n) => !["output", "summary"].includes(n.data.kind),
+      );
+      if (
+        path.at(-1)?.id !== source.id ||
+        path.some(
+          (n) =>
+            validated.has(n.id) ||
+            (n !== source && incoming(n.id).length !== 1),
+        )
+      )
+        return false;
+      path.forEach((n) => validated.add(n.id));
+      return (
+        !!target &&
+        !!records[target.id]?.status &&
+        check?.data.kind === "validate" &&
+        records[check.id]?.report?.valid === true &&
+        !violations(target.id)
+      );
+    }) &&
     nodes.every(
-      (n) => path.includes(n) || ["ig", "server"].includes(n.data.kind),
+      (n) => validated.has(n.id) || ["ig", "server"].includes(n.data.kind),
     );
   function freeze() {
     if (frozen) {
@@ -175,13 +218,44 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
       previous: r.report ?? r.previous,
     };
   }
+  const previousGraph = useRef(graph);
   useEffect(() => {
+    // Adding or removing a separate lane must not invalidate other previews.
+    const old = previousGraph.current;
+    previousGraph.current = graph;
+    const inputs = (g: Pipeline, id: string) =>
+      JSON.stringify(
+        g.edges
+          .filter((e) => e.target === id)
+          .map((e) => [e.source, e.targetHandle]),
+      );
+    const changed = new Set<string>();
+    for (const node of nodes) {
+      const before = old.nodes.find((n) => n.id === node.id);
+      if (
+        !before ||
+        before.data.kind !== node.data.kind ||
+        before.data.sourcePath !== node.data.sourcePath ||
+        inputs(old, node.id) !== inputs(graph, node.id)
+      )
+        changed.add(node.id);
+    }
+    changed.forEach((id) =>
+      edges
+        .filter((e) => e.source === id)
+        .forEach((e) => changed.add(e.target)),
+    );
     loop.cancel(true);
     epoch.current++;
     setBusy("");
     set((all) =>
       Object.fromEntries(
-        nodes.filter((n) => all[n.id]).map((n) => [n.id, cleared(all[n.id])]),
+        nodes
+          .filter((n) => all[n.id])
+          .map((n) => [
+            n.id,
+            changed.has(n.id) ? cleared(all[n.id]) : all[n.id],
+          ]),
       ),
     );
   }, [signature]);
@@ -298,7 +372,11 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
     const validation = nodes.find((n) => n.id === s.job.validation);
     if (validation) void run(validation, { id, changes });
   }
+  function pinnedSource(file: string) {
+    return roots.find((n) => n.data.sourcePath === file)?.id;
+  }
   function mapFile(source: string, file: string) {
+    source = pinnedSource(file) ?? source;
     if (
       !file ||
       scan.folder ||
@@ -330,10 +408,11 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
     end: Block,
     override?: { id: string; changes: RecordState },
     draft?: { file: string; check: Block },
+    batch = false,
   ) {
     if (loop.session?.running) return;
     const token = ++epoch.current;
-    log([]);
+    if (!batch) log([]);
     let current = end;
     const chain: Block[] = [];
     try {
@@ -346,7 +425,15 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
           throw new Error("Connect exactly one data source.");
         current = parent(current.id)!;
       }
+      const pinned = chain[0].data.sourcePath;
       if (
+        pinned &&
+        ((draft && draft.file !== pinned) ||
+          sourceForFile(graph, pinned)?.id !== chain[0].id)
+      )
+        throw Error("Ambiguous or mismatched source branch.");
+      if (
+        !pinned &&
         !draft &&
         chain[0].data.kind === "directory" &&
         records[chain[0].id]?.input === undefined &&
@@ -401,14 +488,15 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
         if (incoming(id, true).length > 1)
           throw new Error("Connect one IG package per block.");
         if (kind === "input" || kind === "directory") {
-          if (draft) {
-            data = await scan.get(
-              "sources/file?path=" + encodeURIComponent(draft.file),
+          if (draft || pinned) {
+            const file = pinned ?? draft!.file;
+            data = await (pinned && reader ? reader : scan.get)(
+              "sources/file?path=" + encodeURIComponent(file),
             );
             original = data;
             change.input = data;
-            change.name = draft.file;
-            change.status = draft.file;
+            change.name = file;
+            change.status = file;
           } else {
             if (state.input === undefined)
               throw new Error("Load a JSON source to start.");
@@ -569,7 +657,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
           ...old,
           {
             id,
-            label: node.data.label,
+            label: batch ? pinned + " · " + node.data.label : node.data.label,
             result: change.status ?? "Done",
             failed:
               !!change.contractReport?.violations ||
@@ -593,11 +681,11 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
           },
         }));
         if (blocked) {
-          edit(blocked.id);
+          if (!batch) edit(blocked.id);
           return;
         }
       }
-      if (token === epoch.current)
+      if (!batch && token === epoch.current)
         edit(report && !report.valid ? validation?.id : end.id);
     } catch (e) {
       if (token !== epoch.current) return;
@@ -613,12 +701,23 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?
         },
       ]);
       patch(id, { error: e instanceof Error ? e.message : String(e) });
-      edit(id);
+      if (!batch) edit(id);
     } finally {
       if (token === epoch.current) setBusy("");
     }
   }
+  async function runPinned() {
+    if (busy || loop.session) return;
+    log([]);
+    for (const source of roots.filter((n) => n.data.sourcePath)) {
+      const end = branchTarget(branchNodes(graph, source.id));
+      if (end) await run(end, undefined, undefined, true);
+    }
+  }
   return {
+    reportFor,
+    runPinned,
+    pinnedSource,
     nodes,
     edit,
     loop,

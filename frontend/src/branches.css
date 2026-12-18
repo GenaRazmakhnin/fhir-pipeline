@@ -1,0 +1,75 @@
+.branch-picker,
+.branch-dialog input[type="search"] {
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 10px;
+  color: #30334b;
+  background: white;
+  border: 1px solid #dbdeed;
+  border-radius: 8px;
+}
+.branch-picker {
+  max-width: 170px;
+}
+.branch-dialog {
+  width: min(570px, 94vw);
+  margin: auto;
+  border: 0;
+  border-radius: 15px;
+  padding: 22px;
+  white-space: normal;
+  box-shadow: 0 24px 60px #11153238;
+  color: #24273a;
+}
+.branch-dialog::backdrop {
+  background: #15183384;
+  backdrop-filter: blur(3px);
+}
+.branch-dialog > div,
+.branch-dialog section > * {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.branch-dialog strong {
+  font-size: 17px;
+}
+.branch-dialog > div button {
+  margin-left: auto;
+}
+.branch-dialog p,
+.branch-dialog small {
+  color: #646982;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.branch-dialog section {
+  max-height: 49vh;
+  overflow: auto;
+  margin: 12px 0 16px;
+}
+.branch-dialog section > * {
+  font-size: 13px;
+  padding: 11px 6px;
+  border-bottom: 1px solid #ebedf6;
+  cursor: pointer;
+}
+.branch-dialog section label:has(:checked) {
+  background: #f1efff;
+}
+.branch-dialog input[type="search"] {
+  width: 100%;
+}
+.branch-dialog input[type="checkbox"] {
+  accent-color: #5943ca;
+}
+.branch-dialog span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.branch-dialog [data-alert="true"] {
+  color: #a32b41;
+}
+.studio .multi-stage main {
+  padding-bottom: 50px;
+}

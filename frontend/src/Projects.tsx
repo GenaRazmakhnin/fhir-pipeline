@@ -1,3 +1,4 @@
+import { ErrorMatrix } from "./ErrorMatrix";
 import { SnapshotBoard } from "./CompletenessBoard";
 import { Link, useSearchParams, useNavigate } from "react-router";
 import { Findings } from "./Findings";
@@ -523,6 +524,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               {run.origin === "mcp" ? "MCP" : "Studio"}{" "}
               {pin > 0 && <Link to={link}>Follow latest →</Link>}
             </span>
+            <ErrorMatrix files={files} />
             <Pdf report={report} />
           </div>
           {tab === "Overview" ? (

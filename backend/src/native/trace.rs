@@ -42,15 +42,6 @@ impl Trace {
         let nodes = list(&graph["nodes"]);
         let edges = list(&graph["edges"]);
         ensure!(nodes.len() <= 128 && edges.len() <= 256);
-        if !draft.is_null() {
-            ensure!(
-                nodes
-                    .iter()
-                    .filter(|n| n["data"]["kind"] == "transform")
-                    .count()
-                    == 1
-            )
-        }
         let nodes:Vec<_>=nodes.iter().map(|n|json!({"id":n["id"],"position":{"x":n["position"]["x"].as_f64().unwrap_or(0.),"y":n["position"]["y"].as_f64().unwrap_or(0.)},"data":{"kind":n["data"]["kind"],"folded":n["data"]["folded"]==true}})).collect();
         let edges:Vec<_>=edges.iter().map(|e|json!({"id":e["id"],"source":e["source"],"target":e["target"],"sourceHandle":e["sourceHandle"],"targetHandle":e["targetHandle"]})).collect();
         let frame = json!({"id":uuid::Uuid::new_v4(),"project":args["project"],"snapshot":args["snapshot"],"revision":args["revision"],"file":args["file"],"path":path,"started":now(),"state":"running","steps":[],"graph":{"nodes":nodes,"edges":edges}});

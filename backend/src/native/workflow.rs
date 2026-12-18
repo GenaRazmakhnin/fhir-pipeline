@@ -8,7 +8,13 @@ fn snapshot(graph: &Value, settings: &str) -> Result<Value> {
     ensure!(config["format"] == "fhir-pipeline/frozen-1");
     let mut nodes: Vec<_> = list(&graph["nodes"])
         .iter()
-        .map(|n| [text(&n["id"]), text(&n["data"]["kind"])])
+        .map(|n| {
+            let mut item = vec![text(&n["id"]), kind(n)];
+            if let Some(path) = n["data"].get("sourcePath") {
+                item.push(text(path));
+            }
+            item
+        })
         .collect();
     let mut edges: Vec<_> = list(&graph["edges"])
         .iter()
@@ -60,6 +66,74 @@ fn snapshot(graph: &Value, settings: &str) -> Result<Value> {
 fn kind(n: &Value) -> &str {
     text(&n["data"]["kind"])
 }
+// Data chains are independent. IG context and delivery links never carry
+// records during preview or replay. Bindings select a chain, never a disk path.
+fn branch<'a>(graph: &'a Value, path: &str) -> Result<Vec<&'a Value>> {
+    let nodes = list(&graph["nodes"]);
+    let active: HashMap<_, _> = nodes
+        .iter()
+        .filter(|n| !matches!(kind(n), "server" | "ig"))
+        .map(|n| (text(&n["id"]), n))
+        .collect();
+    let mut sources = HashMap::new();
+    for node in nodes {
+        let binding = node["data"].get("sourcePath");
+        if binding.is_some() {
+            ensure!(kind(node) == "directory");
+        }
+        if matches!(kind(node), "input" | "directory") {
+            let key = if let Some(binding) = binding {
+                let name = binding.as_str().context("Invalid source binding")?;
+                ensure!(name.split('/').all(|part| !matches!(part, "" | "." | "..")));
+                Some(name)
+            } else {
+                None
+            };
+            ensure!(
+                sources.insert(key, text(&node["id"])).is_none(),
+                "Duplicate source binding"
+            );
+        }
+    }
+    let selected = *sources
+        .get(&Some(path))
+        .or_else(|| sources.get(&None))
+        .context("No matching source")?;
+    let mut next = HashMap::new();
+    let mut incoming = HashSet::new();
+    for e in list(&graph["edges"]) {
+        let from = text(&e["source"]);
+        let to = text(&e["target"]);
+        if e["targetHandle"] == "context" {
+            ensure!(nodes.iter().any(|n| n["id"] == from && kind(n) == "ig"));
+            continue;
+        }
+        if !active.contains_key(to) {
+            continue;
+        }
+        ensure!(
+            active.contains_key(from) && next.insert(from, to).is_none(),
+            "Data fork"
+        );
+        ensure!(incoming.insert(to), "Data merge");
+    }
+    let mut seen = HashSet::new();
+    let mut chain = vec![];
+    for &source in sources.values() {
+        let mut current = source;
+        loop {
+            ensure!(seen.insert(current), "Cycle or cross-branch link");
+            if source == selected {
+                chain.push(active[current]);
+            }
+            let Some(&id) = next.get(current) else { break };
+            current = id;
+        }
+    }
+    ensure!(seen.len() == active.len(), "Orphan node");
+    Ok(chain)
+}
+
 pub async fn run(
     graph: &Value,
     settings: &str,
@@ -69,22 +143,18 @@ pub async fn run(
 ) -> Result<Value> {
     let nodes = list(&graph["nodes"]);
     let edges = list(&graph["edges"]);
-    let active: Vec<_> = nodes
-        .iter()
-        .filter(|n| !matches!(kind(n), "server" | "ig"))
-        .collect();
-    let mut sources = active
-        .iter()
-        .filter(|n| matches!(kind(n), "input" | "directory"));
-    let mut node = *sources.next().context("Missing source")?;
-    ensure!(sources.next().is_none());
-    let source = text(&node["id"]);
+    let config = snapshot(graph, settings)?;
+    let chain = branch(graph, path)?;
+    if !t.draft.is_null() {
+        ensure!(chain.iter().filter(|n| kind(n) == "transform").count() == 1);
+    }
+    let source = text(&chain[0]["id"]);
     t.step(source, "Read snapshot", path, false).await?;
     let mut data = parse(path, bytes)?;
     let mut before = Value::Null;
     let mut leaves = HashMap::new();
     if t.enabled() {
-        let summary = nodes
+        let summary = chain
             .iter()
             .find(|n| kind(n) == "summary")
             .map(|n| text(&n["id"]))
@@ -111,17 +181,14 @@ pub async fn run(
         )
         .await?;
     }
-    let config = snapshot(graph, settings)?;
     let archives = &config["archives"];
-    let mut seen = HashSet::new();
     let mut steps = Vec::new();
     let mut policy = &Value::Null;
     let mut declare = false;
     let mut routes = policy::Routes::new();
     let mut validated = None;
-    loop {
+    for node in chain {
         let id = text(&node["id"]);
-        ensure!(!id.is_empty() && seen.insert(id));
         let state = &config["settings"][id];
         ensure!(state.is_object());
         let mut contexts = edges
@@ -136,11 +203,6 @@ pub async fn run(
         } else {
             &Value::Null
         };
-        let incoming = edges
-            .iter()
-            .filter(|e| e["target"] == id && e["targetHandle"] != "context")
-            .count();
-        ensure!(incoming == usize::from(id != source));
         let k = kind(node);
         steps.push(k);
         match k {
@@ -171,7 +233,13 @@ pub async fn run(
                     )
                     .await?;
                 }
-                let violations = filters::contract(&mut data, &state["contract"])?;
+                // A draft can be previewed before the field allowlist is locked.
+                // A frozen replay must always carry its explicit contract.
+                let violations = if t.enabled() && state.get("contract").is_none() {
+                    0
+                } else {
+                    filters::contract(&mut data, &state["contract"])?
+                };
                 if violations > 0 {
                     return Ok(json!({"valid":false,"steps":steps,"violations":violations}));
                 }
@@ -206,7 +274,18 @@ pub async fn run(
                     t.frame["draft"] = json!({"map":t.draft["map"],"decisions":t.draft["decisions"],"step":list(&t.frame["steps"]).len(),"basis":basis});
                     t.step(id, "MCP proposes FML", &detail, false).await?;
                 }
-                if !candidate && state["pass"] == true {
+                // Match the editor's automatic pass-through for unmapped FHIR drafts.
+                let auto_pass = t.enabled()
+                    && state.get("pass").is_none()
+                    && state.get("map").is_none()
+                    && match &data {
+                        Value::Array(rows) => {
+                            !rows.is_empty()
+                                && rows.iter().all(|r| !text(&r["resourceType"]).is_empty())
+                        }
+                        row => !text(&row["resourceType"]).is_empty(),
+                    };
+                if !candidate && (state["pass"] == true || auto_pass) {
                     t.step(id, "Pass through", "No transformation", false)
                         .await?
                 } else {
@@ -286,21 +365,7 @@ pub async fn run(
             }
             _ => bail!("Unsupported node"),
         }
-        let mut next = edges.iter().filter(|e| {
-            e["source"] == id
-                && e["targetHandle"] != "context"
-                && !nodes
-                    .iter()
-                    .any(|n| n["id"] == e["target"] && kind(n) == "server")
-        });
-        let Some(edge) = next.next() else { break };
-        ensure!(next.next().is_none());
-        node = nodes
-            .iter()
-            .find(|n| n["id"] == edge["target"])
-            .context("Missing node")?;
     }
-    ensure!(seen.len() == active.len());
     let (id, r) = validated.context("Missing final validation")?;
     if t.enabled() {
         trace::compare(&mut t.frame, &before, leaves, &data);
@@ -358,5 +423,131 @@ mod tests {
             assert!(!out.to_string().contains("dob"));
         }
         assert!(snapshot(&graph, &settings.replace("dob", "birth")).is_err());
+    }
+    fn two_sources() -> (Value, String) {
+        let topology = json!([
+            [
+                ["a", "directory"],
+                ["b", "summary"],
+                ["c", "transform"],
+                ["d", "validate"],
+                ["e", "directory", "lab/in.json"],
+                ["f", "summary"],
+                ["g", "transform"],
+                ["h", "validate"]
+            ],
+            [
+                ["a", "b", ""],
+                ["b", "c", ""],
+                ["c", "d", ""],
+                ["e", "f", ""],
+                ["f", "g", ""],
+                ["g", "h", ""]
+            ]
+        ]);
+        let mut graph = json!({"nodes":[],"edges":[]});
+        for row in list(&topology[0]) {
+            let mut node = json!({"id":row[0], "data":{"kind":row[1]}});
+            if !row[2].is_null() {
+                node["data"]["sourcePath"] = row[2].clone();
+            }
+            graph["nodes"].as_array_mut().unwrap().push(node);
+        }
+        for row in list(&topology[1]) {
+            graph["edges"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"source":row[0],"target":row[1]}));
+        }
+        let body = json!({
+            "format":"fhir-pipeline/frozen-1","topology":topology.to_string(),
+            "settings":{"a":{},"b":{},"c":{"map":"invalid"},"d":{},"e":{},"f":{},"g":{"pass":true},"h":{}},
+            "archives":{}
+        }).to_string();
+        (
+            graph,
+            json!({"body":body,"sha256":hash(body.as_bytes())}).to_string(),
+        )
+    }
+
+    #[test]
+    fn bindings_fail_closed_on_drift_ambiguity_or_cross_links() {
+        let (mut graph, settings) = two_sources();
+        assert_eq!(branch(&graph, "other/in.json").unwrap()[0]["id"], "a");
+        graph["nodes"][0]["data"]["sourcePath"] = json!("other/in.json");
+        assert!(snapshot(&graph, &settings).is_err());
+        assert!(branch(&graph, "in.json").is_err());
+        for binding in [
+            json!("lab/in.json"),
+            json!(""),
+            json!("../in.json"),
+            json!(null),
+        ] {
+            graph["nodes"][0]["data"]["sourcePath"] = binding;
+            assert!(branch(&graph, "lab/in.json").is_err());
+        }
+        graph["nodes"][0]["data"]
+            .as_object_mut()
+            .unwrap()
+            .remove("sourcePath");
+        graph["nodes"][4]["data"]
+            .as_object_mut()
+            .unwrap()
+            .remove("sourcePath");
+        assert!(branch(&graph, "in.json").is_err());
+        graph["nodes"][4]["data"]["sourcePath"] = json!("lab/in.json");
+        graph["edges"][2]["target"] = json!("h");
+        assert!(branch(&graph, "lab/in.json").is_err());
+    }
+
+    #[tokio::test]
+    async fn bound_replay_and_live_draft_isolate_other_transforms() {
+        let (graph, settings) = two_sources();
+        let patient = br#"{"resourceType":"Patient","birthDate":"2000-02-29"}"#;
+        let result = run(
+            &graph,
+            &settings,
+            "lab/in.json",
+            patient,
+            &mut Trace::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result["valid"], true);
+        assert_eq!(
+            result["steps"],
+            json!(["directory", "summary", "transform", "validate"])
+        );
+        let db = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql("PRAGMA foreign_keys=OFF;")
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../../migrations/004.sql"))
+            .execute(&db)
+            .await
+            .unwrap();
+        let args = json!({"project":"demo","snapshot":1,"revision":1,"file":0,"paceMs":0,"draft":{
+            "map": r#"map "http://example.org/Test" = "Test"
+ uses "http://hl7.org/fhir/StructureDefinition/Patient" as target
+ group Main(source src, target tgt : Patient) { src.birthDate as d -> tgt.birthDate = d; }"#,
+            "decisions":[{"action":"change","reason":"Keep date","target":"Patient.birthDate"}]
+        }});
+        let mut trace = Trace::live(db, &args, "lab/in.json", &graph).unwrap();
+        let result = run(&graph, &settings, "lab/in.json", patient, &mut trace)
+            .await
+            .unwrap();
+        assert_eq!(result["valid"], true);
+        assert_eq!(trace.frame["graph"]["nodes"].as_array().unwrap().len(), 8);
+        let visited: HashSet<_> = list(&trace.frame["steps"])
+            .iter()
+            .map(|s| text(&s["node"]))
+            .collect();
+        assert_eq!(visited, HashSet::from(["e", "f", "g", "h"]));
+        assert_eq!(trace.finish(&result).await.unwrap()["state"], "passed");
     }
 }
