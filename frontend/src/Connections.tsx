@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { StudioBar } from "./StudioBar";
 import { useState, useEffect } from "react";
 import { request } from "./inventory";
@@ -21,6 +21,9 @@ const secrets: Record<string, string[]> = {
   none: [],
 };
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+export const addServerURL = local
+  ? "?settings&add"
+  : "http://127.0.0.1:5173/?settings&add";
 type Action =
   | { kind: "add" }
   | { kind: "remove" | "unlock"; target: Connection };
@@ -41,7 +44,7 @@ function Manage({
     action.kind === "unlock" || (action.kind === "add" && auth === "session");
   const title =
     action.kind === "add"
-      ? "Add server"
+      ? "Add FHIR server"
       : action.kind === "unlock"
       ? "Set credentials"
       : "Remove server";
@@ -113,6 +116,7 @@ function Manage({
             <label>
               Connection name
               <input
+                autoFocus
                 name="name"
                 required
                 maxLength={80}
@@ -205,13 +209,14 @@ function Manage({
           </label>
         )}
         <label className="wide">
-          Operator key from .pipeline-studio/settings.key on the API host
+          Operator key · .pipeline-studio/settings.key
           <input
             type="password"
             name="key"
             required
             autoComplete="new-password"
             pattern="[a-f0-9]{32}"
+            placeholder="Paste the operator key"
           />
         </label>
         <div className="wide ms-row">
@@ -304,7 +309,14 @@ function Target({
   );
 }
 export function Connections() {
-  const [action, manage] = useState<Action>();
+  const [query, setQuery] = useSearchParams();
+  const [editing, setEditing] = useState<Action>();
+  const action: Action | undefined =
+    local && query.has("add") ? { kind: "add" } : editing;
+  function manage(next?: Action) {
+    setEditing(next);
+    if (query.has("add")) setQuery("settings", { replace: true });
+  }
   const [storage, showStorage] = useState<{
     projects: number;
     reports: number;
@@ -322,47 +334,54 @@ export function Connections() {
     request("storage")
       .then(showStorage)
       .catch(() => showStorage(undefined));
-    request("destination")
-      .then((r) => update(r.connections))
-      .catch(() => warn("Cannot reach API"));
+    function refresh() {
+      request("destination")
+        .then((r) => {
+          update(r.connections);
+          warn("");
+        })
+        .catch(() => warn("Cannot reach API"));
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
   return (
     <div className="ms">
       <StudioBar active="Settings" />
       <article>
-        <small>SETTINGS</small>
-        <h1>Connections</h1>
-        <div className="ms-row">
-          <Link className="minor" to="?settings">
-            FHIR servers
-          </Link>
-          <Link to="?mcp">MCP setup</Link>
+        <div className="connection-heading">
+          <h1>FHIR servers</h1>
+          {!action &&
+            (local ? (
+              <Link className="primary" to={addServerURL}>
+                + Add FHIR server
+              </Link>
+            ) : (
+              <a
+                className="primary"
+                href={addServerURL}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                + Add FHIR server ↗
+              </a>
+            ))}
         </div>
-        <p>
-          Choose a connection in the FHIR Server block. Testing reads metadata
-          without sending resources. Credentials stay on the API host.
-        </p>
-        {list &&
-          (!local ? (
-            <p>
-              To add or edit servers, open{" "}
-              <code>http://127.0.0.1:5173/?settings</code> on the API host.
-            </p>
-          ) : action?.kind === "add" ? (
-            <Manage
-              action={action}
-              update={save}
-              close={() => manage(undefined)}
-            />
-          ) : (
-            <button
-              disabled={!!action}
-              className="primary"
-              onClick={() => manage({ kind: "add" })}
-            >
-              + Add FHIR server
-            </button>
-          ))}
+        <Link to="?mcp">MCP setup</Link>
+        {action?.kind === "add" ? (
+          <Manage
+            action={action}
+            update={save}
+            close={() => manage(undefined)}
+          />
+        ) : (
+          <p>
+            Choose a saved connection in the FHIR Server block.{" "}
+            {!local &&
+              "Adding a server opens the local form on the computer running Pipeline Studio."}
+          </p>
+        )}
         {error ||
           (!list
             ? "Checking…"

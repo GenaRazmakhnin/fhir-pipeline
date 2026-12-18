@@ -38,3 +38,33 @@
 .ms .fhir-endpoint {
   overflow-wrap: anywhere;
 }
+.ms .connection-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  gap: 8px;
+}
+.ms .connection-heading h1 {
+  font-size: 24px;
+}
+.ms .connection-heading a.primary {
+  margin: 0;
+  text-decoration: none;
+  border-radius: 7px;
+}
+.ms article:has(.connection-heading) {
+  padding-top: 20px;
+}
+.ms .connections:has(form) {
+  padding: 16px 20px;
+  border-radius: 10px;
+}
+.ms .connections form {
+  gap: 10px 16px;
+  margin-top: 8px;
+}
+.connections form .wide {
+  font-size: 12px;
+}

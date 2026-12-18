@@ -1,5 +1,5 @@
 import { ErrorMatrix } from "./ErrorMatrix";
-import type { Connection } from "./Connections";
+import { addServerURL, type Connection } from "./Connections";
 import { ProfileSummary } from "./ProfileSummary";
 import { ProfileEditor } from "./ProfileEditor";
 import { ProfileReport } from "./ProfileReport";
@@ -399,9 +399,10 @@ function Server({ rt, node }: Props) {
       </select>
       <p>{error || server?.url || "Connection unavailable"}</p>
       {server?.locked && <p role="alert">Set Basic credentials in Settings on the API host.</p>}
-      <a href="?settings" target="_blank" rel="noopener">
-        Connection settings ↗
-      </a>
+      <div className="ms-row">
+        <a className="minor" href={addServerURL} target="_blank" rel="noopener noreferrer">+ Add FHIR server ↗</a>
+        <a href="?settings" target="_blank" rel="noopener">Manage servers ↗</a>
+      </div>
       <p>
         A collection Bundle is sent as one resource. Remote checks send the
         prepared payload without creating it.
