@@ -21,15 +21,23 @@ pub(super) async fn status(
 ) -> Result {
     let row=sqlx::query("SELECT b.revision, b.snapshot, b.frame, w.revision AS frozen_revision,
         (SELECT max(revision) FROM workflows WHERE project=b.project) AS head,
-        (SELECT result FROM executions WHERE project=b.project AND revision=w.revision
-            AND snapshot=b.snapshot AND path=json_extract(b.frame,'$.path') ORDER BY id DESC LIMIT 1) AS last_result
+        e.id AS execution,e.result AS last_result,e.output_hash IS NOT NULL AS single_output,
+        d.execution AS sent_execution,d.resource_path
         FROM broadcasts b LEFT JOIN workflows w ON w.accepted_trace=b.id AND w.project=b.project AND w.frozen=1
+        LEFT JOIN executions e ON e.id=(SELECT max(id) FROM executions WHERE project=b.project AND revision=w.revision
+            AND snapshot=b.snapshot AND path=json_extract(b.frame,'$.path'))
+        LEFT JOIN sandbox_deliveries d ON d.trace=b.id
         WHERE b.id=? AND b.project=?")
         .bind(&trace).bind(&project).fetch_optional(&s.db).await.map_err(internal)?.ok_or_else(missing)?;
     let f = decode(&row, "frame");
     Ok(Json(
         json!({"revision":row.get::<Option<i64>,_>("frozen_revision"),
         "head":row.get::<i64,_>("head"), "last":decode(&row,"last_result"),
+        "execution":row.get::<Option<i64>,_>("execution"),
+        "single":row.get::<bool,_>("single_output"),
+        "sandbox":crate::destination::sandbox_enabled(),
+        "sentExecution":row.get::<Option<i64>,_>("sent_execution"),
+        "resourcePath":row.get::<Option<String>,_>("resource_path"),
         "file":f["file"],"snapshot":f["snapshot"]}),
     ))
 }
@@ -235,8 +243,25 @@ async fn verified_preview_freezes_once_and_replays() {
     .unwrap()
     .0;
     assert_eq!(result["valid"], true);
-    assert_eq!(
-        status(State(s), path()).await.unwrap().0["last"]["valid"],
-        true
-    );
+    let check = status(State(s.clone()), path()).await.unwrap().0;
+    assert_eq!(check["last"]["valid"], true);
+    assert_eq!(check["single"], true);
+    let submit = |confirm| {
+        delivery::deliver(
+            State(s.clone()),
+            path(),
+            Json(delivery::SendRequest {
+                execution: check["execution"].as_i64().unwrap(),
+                confirm,
+            }),
+        )
+    };
+    assert_eq!(submit(false).await.unwrap_err().0, StatusCode::BAD_REQUEST);
+    sqlx::query("UPDATE executions SET output_hash='mismatch'")
+        .execute(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(submit(true).await.unwrap_err().0, StatusCode::CONFLICT);
+    std::fs::write(&file, "{}").unwrap();
+    assert_eq!(submit(true).await.unwrap_err().0, StatusCode::CONFLICT);
 }

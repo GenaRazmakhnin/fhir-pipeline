@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Play, Snowflake } from "lucide-react";
+import { ExternalLink, Play, Snowflake, Upload } from "lucide-react";
 import type { Frame } from "./Broadcast";
 import { request } from "./inventory";
 
@@ -18,10 +18,16 @@ type Status = {
   snapshot: number;
   file: number;
   last: Execution | null;
+  execution: number | null;
+  single: boolean;
+  sandbox: boolean;
+  sentExecution: number | null;
+  resourcePath: string | null;
 };
 
 export function FrozenRepair({ frame }: { frame: Frame }) {
   const [status, setStatus] = useState<Status>();
+  const [confirming, confirmSend] = useState(false);
   const [busy, wait] = useState("");
   const [error, warn] = useState("");
   const [retry, refresh] = useState(0);
@@ -42,17 +48,18 @@ export function FrozenRepair({ frame }: { frame: Frame }) {
   }, [endpoint, retry]);
   async function perform() {
     if (!status || busy) return;
+    confirmSend(false);
     const revision = status.revision;
     wait(revision ? "Running on server…" : "Validating all branches…");
     warn("");
     const input = { snapshot: status.snapshot, file: status.file };
     try {
       if (revision) {
-        const last = await request(root + "/executions", {
+        await request(root + "/executions", {
           ...input,
           revision,
         });
-        setStatus({ ...status, last });
+        setStatus(await request(endpoint));
       } else {
         const saved = await request(endpoint, {
           ...input,
@@ -67,6 +74,25 @@ export function FrozenRepair({ frame }: { frame: Frame }) {
       }
     } catch (e) {
       warn(e instanceof Error ? e.message : "Operation failed.");
+      refresh((n) => n + 1);
+    } finally {
+      wait("");
+    }
+  }
+  async function send() {
+    if (!status?.execution || busy || !confirming || status.sentExecution)
+      return;
+    wait("Sending to OctoFHIR…");
+    warn("");
+    confirmSend(false);
+    try {
+      const receipt = await request(
+        root + "/broadcasts/" + frame.id + "/octofhir",
+        { execution: status.execution, confirm: true }
+      );
+      setStatus({ ...status, ...receipt });
+    } catch (e) {
+      warn(e instanceof Error ? e.message : "Check delivery in OctoFHIR.");
       refresh((n) => n + 1);
     } finally {
       wait("");
@@ -139,7 +165,7 @@ export function FrozenRepair({ frame }: { frame: Frame }) {
           Open frozen graph →
         </Link>
       )}
-      {!busy && !error && last && (
+      {!busy && last && (
         <aside role="status">
           <b>{last.valid ? "Passed" : "Stopped"} · Agent off</b>
           <p>
@@ -157,7 +183,57 @@ export function FrozenRepair({ frame }: { frame: Frame }) {
           {last.steps && <small>{last.steps.join(" → ")}</small>}
         </aside>
       )}
-      <small>No delivery. Source files stay unchanged.</small>
+      {status?.sentExecution ? (
+        status.resourcePath ? (
+          <a
+            className="octo-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            href={
+              "http://" +
+              window.location.hostname +
+              ":18888" +
+              status.resourcePath
+            }
+          >
+            Open in OctoFHIR <ExternalLink size={13} />
+            <small>Created from run #{status.sentExecution}</small>
+          </a>
+        ) : (
+          <p role="status">
+            Delivery pending or unconfirmed. Check OctoFHIR before sending
+            again.
+          </p>
+        )
+      ) : !busy && last?.valid && status?.execution ? (
+        !status.sandbox ? (
+          <small>OctoFHIR sandbox is not configured.</small>
+        ) : !status.single ? (
+          <small>Requires a new run with one standalone resource.</small>
+        ) : confirming ? (
+          <>
+            <p>
+              Create one corrected resource in the OctoFHIR sandbox from run #
+              {status.execution}? Existing records stay unchanged.
+            </p>
+            <button className="primary octo-send" onClick={send}>
+              Confirm create
+            </button>
+            <button onClick={() => confirmSend(false)}>Cancel</button>
+          </>
+        ) : (
+          <button
+            className="primary octo-send"
+            onClick={() => confirmSend(true)}
+          >
+            <Upload size={15} />
+            Send to OctoFHIR
+          </button>
+        )
+      ) : null}
+      <small>
+        Runs never send data automatically. Source files stay unchanged.
+      </small>
     </section>
   );
 }

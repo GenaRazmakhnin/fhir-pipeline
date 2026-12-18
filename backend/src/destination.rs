@@ -279,6 +279,55 @@ async fn sandbox_token(client: &Client, password: &str) -> Result<String, Error>
         .ok_or_else(failed)
 }
 
+fn create_request(
+    client: Client,
+    mut url: Url,
+    token: Option<String>,
+    kind: &str,
+    resource: &Value,
+    validate_only: bool,
+) -> reqwest::RequestBuilder {
+    url.path_segments_mut()
+        .expect("HTTP base URL")
+        .pop_if_empty()
+        .push(kind);
+    if validate_only {
+        url.path_segments_mut().unwrap().push("$validate");
+    }
+    let mut request = client
+        .post(url)
+        .header("Accept", "application/fhir+json")
+        .header("Content-Type", "application/fhir+json")
+        .header("Prefer", "return=representation")
+        .json(&resource);
+    if let Some(token) = token {
+        request = request.header("Authorization", token);
+    }
+    request
+}
+
+pub fn sandbox_enabled() -> bool {
+    destination("default").is_some_and(|url| url.as_str() == SANDBOX)
+}
+
+pub async fn sandbox_create(
+    db: &SqlitePool,
+    mut resource: Value,
+) -> Result<(String, reqwest::RequestBuilder), Error> {
+    let kind = resource_type(&resource)?.to_owned();
+    if !sandbox_enabled() || kind == "Bundle" {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "A single resource and the local OctoFHIR sandbox are required.",
+        ));
+    }
+    let (client, url, token) = connect(db, "default", true).await?;
+    // Create a new resource. Never update an existing record using an input ID.
+    resource.as_object_mut().unwrap().remove("id");
+    let request = create_request(client, url, token, &kind, &resource, false);
+    Ok((kind, request))
+}
+
 async fn send(
     State(c): State<Catalog>,
     payload: Result<Json<Delivery>, JsonRejection>,
@@ -302,28 +351,13 @@ async fn send(
             "Aidbox delivery disabled by server administrator",
         ));
     }
-    let (client, mut url, token) = connect(
-        &c,
+    let (client, url, token) = connect(
+        &c.db,
         connection.as_deref().unwrap_or("default"),
         !validate_only,
     )
     .await?;
-    url.path_segments_mut()
-        .expect("HTTP base URL")
-        .pop_if_empty()
-        .push(kind);
-    if validate_only {
-        url.path_segments_mut().unwrap().push("$validate");
-    }
-    let mut request = client
-        .post(url)
-        .header("Accept", "application/fhir+json")
-        .header("Content-Type", "application/fhir+json")
-        .header("Prefer", "return=representation")
-        .json(&resource);
-    if let Some(token) = token {
-        request = request.header("Authorization", token);
-    }
+    let request = create_request(client, url, token, kind, &resource, validate_only);
     let response = request.send().await.map_err(|_| {
         error(
             StatusCode::BAD_GATEWAY,
@@ -367,7 +401,7 @@ struct Check {
     connection: String,
 }
 async fn check(State(catalog): State<Catalog>, Json(c): Json<Check>) -> Result<Json<Value>, Error> {
-    let (client, mut url, token) = connect(&catalog, &c.connection, false).await?;
+    let (client, mut url, token) = connect(&catalog.db, &c.connection, false).await?;
     url.path_segments_mut()
         .unwrap()
         .pop_if_empty()
@@ -399,7 +433,7 @@ async fn check(State(catalog): State<Catalog>, Json(c): Json<Check>) -> Result<J
     ))
 }
 async fn connect(
-    c: &Catalog,
+    db: &SqlitePool,
     id: &str,
     write: bool,
 ) -> Result<(Client, Url, Option<String>), Error> {
@@ -416,7 +450,7 @@ async fn connect(
         let row =
             sqlx::query("SELECT url,auth,credential,writable FROM fhir_connections WHERE id=?")
                 .bind(id)
-                .fetch_optional(&c.db)
+                .fetch_optional(db)
                 .await
                 .map_err(db_error)?
                 .ok_or_else(missing)?;
@@ -584,7 +618,7 @@ mod tests {
         assert!(!v.to_string().contains("DEMO"));
         let id = target["id"].as_str().unwrap();
         assert_eq!(
-            connect(&c, id, true).await.unwrap_err().0,
+            connect(&c.db, id, true).await.unwrap_err().0,
             StatusCode::FORBIDDEN
         );
         let _ = configure(
@@ -594,7 +628,7 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(connect(&c, id, false).await.is_err());
+        assert!(connect(&c.db, id, false).await.is_err());
     }
 
     #[test]

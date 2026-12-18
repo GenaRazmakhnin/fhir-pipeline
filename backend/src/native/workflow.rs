@@ -202,6 +202,17 @@ pub async fn run(
     bytes: &[u8],
     t: &mut Trace,
 ) -> Result<Value> {
+    run_captured(graph, settings, path, bytes, t, &mut Value::Null).await
+}
+
+pub async fn run_captured(
+    graph: &Value,
+    settings: &str,
+    path: &str,
+    bytes: &[u8],
+    t: &mut Trace,
+    output: &mut Value,
+) -> Result<Value> {
     let nodes = list(&graph["nodes"]);
     let edges = list(&graph["edges"]);
     let config = snapshot(graph, settings)?;
@@ -443,6 +454,15 @@ pub async fn run(
             kept.is_some_and(|k| k < 100.),
         )
         .await?;
+    }
+    if !t.enabled()
+        && r.errors == 0
+        && r.checked == 1
+        && data.is_object()
+        && data["resourceType"] != "Bundle"
+        && data["resourceType"].is_string()
+    {
+        *output = data;
     }
     Ok(
         json!({"steps":steps,"valid":r.errors==0,"checked":r.checked,"errors":r.errors,"warnings":r.warnings,"assignments":r.assignments}),

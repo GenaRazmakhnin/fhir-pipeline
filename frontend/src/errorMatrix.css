@@ -370,3 +370,20 @@
 .repair-freeze [role="alert"] {
   color: #95243e;
 }
+.em-detail .repair-freeze .octo-send,
+.em-detail .repair-freeze .octo-link {
+  margin: 10px 0 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: #126454;
+  color: white;
+  text-align: center;
+}
+.em-detail .repair-freeze .octo-link small {
+  margin-top: 4px;
+  color: #defff8;
+}
+.em-detail .repair-freeze .octo-send:hover,
+.em-detail .repair-freeze .octo-link:hover {
+  background: #104d43;
+}

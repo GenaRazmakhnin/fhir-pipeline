@@ -1,6 +1,7 @@
 //! Durable projects. Only aggregate analysis results are stored. A run publishes its complete
 //! report atomically, so a failing scan never replaces the last good snapshot.
 mod acceptance;
+mod delivery;
 use crate::native;
 use crate::sources::{FileInfo, Root, Source};
 use axum::{
@@ -91,6 +92,7 @@ async fn open(dir: PathBuf) -> io::Result<SqlitePool> {
         include_str!("../migrations/004.sql"),
         include_str!("../migrations/005.sql"),
         include_str!("../migrations/006.sql"),
+        include_str!("../migrations/007.sql"),
     ];
     if version > steps.len() as i64 {
         return Err(io::Error::other(
@@ -140,6 +142,10 @@ fn routes(state: Studio) -> Router {
             get(workflow)
                 .post(save_workflow)
                 .layer(axum::extract::DefaultBodyLimit::max(48 * 1024 * 1024)),
+        )
+        .route(
+            "/api/projects/{id}/broadcasts/{trace}/octofhir",
+            post(delivery::deliver),
         )
         .route("/api/projects/{id}/versions", get(versions))
         .route(
@@ -445,13 +451,15 @@ async fn replay(
     let row=sqlx::query("SELECT p.root_hash,a.report,w.graph,w.settings FROM projects p JOIN assessments a ON a.project=p.id JOIN workflows w ON w.project=p.id WHERE p.id=? AND w.frozen=1 AND a.status='complete' AND a.id=? AND w.revision=?")
  .bind(&id).bind(args.snapshot).bind(args.revision).fetch_optional(&s.db).await.map_err(internal)?.ok_or_else(missing)?;
     let (path, content) = verified_file(root, &row, args.file).await?;
-    let result = execute_graph(row, path.clone(), content, native::Trace::default()).await?;
-    sqlx::query("INSERT INTO executions(project,revision,snapshot,path,result) VALUES(?,?,?,?,?)")
+    let (result, output) =
+        execute_graph(row, path.clone(), content, native::Trace::default()).await?;
+    sqlx::query("INSERT INTO executions(project,revision,snapshot,path,result,output_hash) VALUES(?,?,?,?,?,?)")
         .bind(id)
         .bind(args.revision)
         .bind(args.snapshot)
         .bind(path)
         .bind(result.to_string())
+        .bind(delivery::fingerprint(&output))
         .execute(&s.db)
         .await
         .map_err(internal)?;
@@ -468,23 +476,24 @@ async fn execute_graph(
     path: String,
     content: Vec<u8>,
     mut trace: native::Trace,
-) -> Result<Value> {
+) -> Result<(Value, Value)> {
     spawn_blocking(move || {
         let graph = decode(&row, "graph");
         let settings = row.get::<String, _>("settings");
         tokio::runtime::Handle::current().block_on(async move {
+            let mut output = Value::Null;
             let result = tokio::time::timeout(
                 Duration::from_secs(180),
-                native::run(&graph, &settings, &path, &content, &mut trace),
+                native::run_captured(&graph, &settings, &path, &content, &mut trace, &mut output),
             )
             .await
             .ok()
             .and_then(|r| r.ok())
             .unwrap_or_else(|| json!({"valid":false,"failed":true}));
             if trace.enabled() {
-                trace.finish(&result).await.map_err(internal)
+                Ok((trace.finish(&result).await.map_err(internal)?, Value::Null))
             } else {
-                Ok(result)
+                Ok((result, output))
             }
         })
     })
@@ -504,7 +513,9 @@ impl Studio {
         let (path, content) = verified_file(root, &row, index).await?;
         let trace = native::Trace::live(self.db.clone(), &args, &path, &decode(&row, "graph"))
             .map_err(internal)?;
-        execute_graph(row, path, content, trace).await
+        execute_graph(row, path, content, trace)
+            .await
+            .map(|(result, _)| result)
     }
 }
 
