@@ -152,6 +152,20 @@ pub struct Report {
     shapes: Vec<Value>,
 }
 impl Report {
+    // Compare the same base checks as a directory assessment. IG decisions
+    // remain separate, and no record or individual identifier is broadcast.
+    pub fn live_matrix(&self, data: &Value) -> Value {
+        let mut links = Report::default();
+        references(data, &mut links);
+        let findings: Vec<_> = self
+            .findings
+            .values()
+            .chain(links.findings.values())
+            .collect();
+        json!({"checked": self.checked, "affected":self.affected.len(),
+            "errors":self.errors, "warnings":self.warnings+links.warnings,"findings":findings})
+    }
+
     pub fn finding(&mut self, error: bool, path: &str, n: usize, msg: &str, hint: &str) {
         if n == 0 {
             return;

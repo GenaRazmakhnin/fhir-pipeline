@@ -273,3 +273,60 @@
   overflow-wrap: anywhere;
   max-width: 100%;
 }
+.em-follow {
+  color: #5040c1;
+  font-weight: 600;
+  font-size: 12px;
+}
+.em-broadcast {
+  background: #f7f9ff;
+  color: #223457;
+  margin: 6px 12px 12px;
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 12px;
+}
+.em-run,
+.em-delta {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.em-run b {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.em-run span {
+  color: #5141bc;
+  font-weight: 600;
+}
+.em-run button {
+  font-size: 12px;
+  background: #eae7fc;
+  color: #483691;
+  padding: 5px 9px;
+}
+.em-grid .em-broadcast p {
+  margin: 6px 0;
+  line-height: 1.4;
+  color: #334565;
+  padding: 0;
+}
+.em-delta {
+  color: #15684c;
+  background: #ddf7ed;
+  border-radius: 6px;
+  padding: 9px;
+  margin: 10px 0;
+}
+.em-grid td .em-resolved {
+  color: #aaf6d9;
+  background: #15504e;
+  font-weight: 650;
+}
+.em-broadcast .cast-mapping pre {
+  font-size: 11px;
+  line-height: 1.45;
+  margin-bottom: 6px;
+}

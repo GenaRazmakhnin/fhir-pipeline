@@ -6,7 +6,7 @@ import {
   branchTarget,
   sourcesOf,
 } from "./branches";
-import { useBroadcast } from "./Broadcast";
+import { MatrixFeed, useBroadcast } from "./Broadcast";
 import { Link, useLocation, useBlocker } from "react-router";
 import { EditorRoute, useEditorQuery } from "./EditorRoute";
 import { editorRoute, isSourceView } from "./routes";
@@ -932,7 +932,7 @@ function ProjectEditor({ id }: { id: string }) {
   );
 }
 export default function App() {
-  const live = useBroadcast();
+  const { live, frame, online } = useBroadcast();
   const { search } = useLocation();
   const query = new URLSearchParams(search);
   const current = editorRoute(search);
@@ -980,7 +980,9 @@ export default function App() {
         ) : query.has("mcp") ? (
           <McpSetup />
         ) : (
-          <Projects key={query.get("project")} />
+          <MatrixFeed.Provider value={{ frame, online }}>
+            <Projects key={query.get("project")} />
+          </MatrixFeed.Provider>
         ))}
     </EditorRoute.Provider>
   );

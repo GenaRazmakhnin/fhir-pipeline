@@ -180,3 +180,37 @@ export function filterMatrix(matrix: Matrix, severity: string, search: string) {
     max,
   };
 }
+
+export type MatrixOutput = Pick<
+  FileReport,
+  "checked" | "affected" | "errors" | "warnings" | "findings"
+> & {
+  types: string[];
+  step: number;
+};
+
+// A preview replaces the contribution of one verified file, never the snapshot.
+export function previewRows(
+  files: FileReport[],
+  path: string,
+  output: MatrixOutput
+) {
+  return files.map((f) =>
+    f.path !== path
+      ? f
+      : {
+          ...f,
+          checked: output.checked,
+          affected: output.affected,
+          errors: output.errors,
+          warnings: output.warnings,
+          findings: output.findings,
+          groups: output.types.map((type) => ({
+            type,
+            fields: [],
+            total: 0,
+            bucketSize: 0,
+          })),
+        }
+  );
+}

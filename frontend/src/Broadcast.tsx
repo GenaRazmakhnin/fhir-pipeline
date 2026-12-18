@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Background, ReactFlow, ViewportPortal } from "@xyflow/react";
 import { Radio, RotateCcw, MousePointer2, Braces, X } from "lucide-react";
@@ -17,7 +17,11 @@ type RecordInfo = {
   revision: number;
   snapshot: number;
 };
+export const MatrixFeed = createContext<{ frame?: Frame; online: boolean }>({
+  online: false,
+});
 type Frame = RecordInfo & {
+  matrix?: import("./validationMatrix").MatrixOutput;
   project: string;
   graph: Pipeline;
   steps: Step[];
@@ -72,15 +76,19 @@ export function useBroadcast() {
       navigate("?" + target);
     }
   }, [frame, search]);
-  return watch ? (
-    <Broadcast
-      key={project}
-      project={project}
-      latest={frame}
-      online={online}
-      trace={q.get("trace")}
-    />
-  ) : null;
+  return {
+    frame,
+    online,
+    live: watch ? (
+      <Broadcast
+        key={project}
+        project={project}
+        latest={frame}
+        online={online}
+        trace={q.get("trace")}
+      />
+    ) : null,
+  };
 }
 
 function Broadcast({

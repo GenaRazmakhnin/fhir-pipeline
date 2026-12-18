@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { MatrixFeed } from "./Broadcast";
+import { LiveMapping } from "./LiveMapping";
 import { createPortal } from "react-dom";
 import { Grid3X3, Search, X } from "lucide-react";
 import {
   aggregateMatrix,
+  previewRows,
   filterMatrix,
   categories,
   type Category,
@@ -12,11 +15,14 @@ import "./errorMatrix.css";
 
 const num = (n: number) => n.toLocaleString("en-US");
 
+type Props = Source & { snapshot?: number; initial?: string };
 export function ErrorMatrix({
   label = "Validation matrix",
   ...source
-}: Source & { label?: string }) {
-  const [open, show] = useState(false);
+}: Props & { label?: string }) {
+  const [open, show] = useState(
+    !!source.initial && !!source.files?.some((f) => f.path === source.initial)
+  );
   return (
     <>
       <button type="button" className="minor" onClick={() => show(true)}>
@@ -37,8 +43,10 @@ function Explorer({
   report,
   input,
   profiles,
+  snapshot,
+  initial,
   close,
-}: Source & { close: () => void }) {
+}: Props & { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const details = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -46,7 +54,50 @@ function Explorer({
     el.showModal();
     return () => el.close();
   }, []);
-  const [file, setFile] = useState("");
+  const [file, setFile] = useState(() => {
+    const i = files?.findIndex((f) => f.path === initial) ?? -1;
+    return i >= 0 ? String(i) : "";
+  });
+  const { frame: feed, online } = useContext(MatrixFeed);
+  const frame =
+    feed &&
+    snapshot === feed.snapshot &&
+    files?.some((f) => f.path === feed.path) &&
+    (!file || files[Number(file)]?.path === feed.path) &&
+    (feed.state === "running" || feed.matrix)
+      ? feed
+      : undefined;
+  const [original, showOriginal] = useState(false);
+  const [cursor, seek] = useState<number | null>(null);
+  useEffect(() => {
+    showOriginal(false);
+    seek(null);
+  }, [frame?.id]);
+  const stepIndex = cursor ?? (frame?.steps.length ?? 0) - 1;
+  const step = frame?.steps[stepIndex];
+  useEffect(() => {
+    if (cursor === null || !frame) return;
+    const timer = setTimeout(
+      () => seek(cursor + 1 < frame.steps.length ? cursor + 1 : null),
+      step?.title === "MCP proposes FML" ? 5500 : 1500
+    );
+    return () => clearTimeout(timer);
+  }, [cursor, frame, step]);
+  const draft =
+    frame?.draft && (frame.draft.step ?? Infinity) <= stepIndex
+      ? frame.draft
+      : undefined;
+  const result =
+    frame?.matrix &&
+    stepIndex >= frame.matrix.step &&
+    ["running", "review", "passed"].includes(frame.state)
+      ? frame.matrix
+      : undefined;
+  const output = original ? undefined : result;
+  const selectedFiles = useMemo(
+    () => (file && files ? [files[Number(file)]] : files),
+    [files, file]
+  );
   const [query, search] = useState("");
   const [severity, filter] = useState("all");
   const [selection, pick] = useState<{ type?: string; category?: Category }>(
@@ -56,12 +107,26 @@ function Explorer({
   const matrix = useMemo(
     () =>
       aggregateMatrix({
-        files: file && files ? [files[Number(file)]] : files,
+        files:
+          selectedFiles && output && frame
+            ? previewRows(selectedFiles, frame.path, output)
+            : selectedFiles,
         report,
         input,
         profiles,
       }),
-    [files, file, report, input, profiles]
+    [selectedFiles, output, frame?.path, report, input, profiles]
+  );
+  const baseline = useMemo(
+    () =>
+      output && selectedFiles
+        ? filterMatrix(
+            aggregateMatrix({ files: selectedFiles }),
+            severity,
+            query
+          )
+        : undefined,
+    [output, selectedFiles, severity, query]
   );
   const { rows, issues, max } = useMemo(
     () => filterMatrix(matrix, severity, query),
@@ -91,7 +156,7 @@ function Explorer({
     >
       <div className="em-title">
         <div>
-          <small>{scope}</small>
+          <small>{output ? "MCP preview · R4" : scope}</small>
           <h2>Validation matrix</h2>
         </div>
         {files && (
@@ -111,6 +176,15 @@ function Explorer({
               </option>
             ))}
           </select>
+        )}
+        {snapshot && (
+          <span className="em-follow">
+            {!online
+              ? "MCP · Connecting…"
+              : frame?.state === "running"
+              ? "● Live MCP"
+              : "MCP · Following"}
+          </span>
         )}
         <button aria-label="Close validation matrix" onClick={close}>
           <X size={18} />
@@ -200,9 +274,15 @@ function Explorer({
                   </th>
                   {categories.map((c) => {
                     const n = r.counts.get(c) ?? 0;
+                    const prior =
+                      baseline?.rows
+                        .find((row) => row.type === r.type)
+                        ?.counts.get(c) ?? 0;
                     return (
                       <td key={c}>
-                        {n ? (
+                        {prior > 0 && !n ? (
+                          <span className="em-resolved">{prior} → 0</span>
+                        ) : n ? (
                           <button
                             aria-label={r.type + " " + c + " " + n}
                             aria-pressed={
@@ -228,6 +308,58 @@ function Explorer({
             </tbody>
           </table>
           {!rows.length && <p>No matching resource types.</p>}
+          {frame && step && (
+            <div className="em-broadcast" aria-live="polite">
+              <div className="em-run">
+                <b>
+                  {cursor !== null
+                    ? "Replay"
+                    : frame.state === "running"
+                    ? "Live MCP"
+                    : "MCP preview"}{" "}
+                  · {frame.path}
+                </b>
+                <span>
+                  {stepIndex + 1} · {step.title}
+                </span>
+                {frame.state !== "running" && (
+                  <button
+                    onClick={() => {
+                      showOriginal(false);
+                      seek(cursor === null ? 0 : null);
+                    }}
+                  >
+                    {cursor === null ? "Replay" : "End replay"}
+                  </button>
+                )}
+                {result && (
+                  <button onClick={() => showOriginal(!original)}>
+                    {original ? "Show output" : "Show input"}
+                  </button>
+                )}
+              </div>
+              {step.detail &&
+                step.title !== "Compare completeness" &&
+                step.title !== "MCP proposes FML" && <p>{step.detail}</p>}
+              {result && (
+                <div className="em-delta">
+                  <b>
+                    R4 errors · {frame.before?.errors} → {result.errors}
+                  </b>
+                  {frame.coverage?.map((c) => (
+                    <span key={c.path}>
+                      {c.path} · {c.before}/{c.total} → {c.after}/{c.outTotal}{" "}
+                      filled
+                    </span>
+                  ))}
+                  {frame.kept != null && (
+                    <span>{+frame.kept.toFixed(1)}% retained</span>
+                  )}
+                </div>
+              )}
+              {draft && <LiveMapping draft={draft} />}
+            </div>
+          )}
         </div>
         <section
           ref={details}
@@ -285,6 +417,7 @@ function Explorer({
         </section>
       </div>
       <footer>
+        {frame && <b>Preview only · Source snapshot unchanged. </b>}
         One resource can contribute multiple findings. Select a cell for
         details. Totals cover the selected source. Only aggregate counts and
         field paths are shown.

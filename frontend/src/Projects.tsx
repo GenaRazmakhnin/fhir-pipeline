@@ -524,7 +524,12 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               {run.origin === "mcp" ? "MCP" : "Studio"}{" "}
               {pin > 0 && <Link to={link}>Follow latest →</Link>}
             </span>
-            <ErrorMatrix files={files} />
+            <ErrorMatrix
+              key={run.id}
+              files={files}
+              snapshot={run.id}
+              initial={query.get("matrix") ?? undefined}
+            />
             <Pdf report={report} />
           </div>
           {tab === "Overview" ? (

@@ -187,6 +187,7 @@ pub async fn run(
     let mut declare = false;
     let mut routes = policy::Routes::new();
     let mut validated = None;
+    let mut matrix = None;
     for node in chain {
         let id = text(&node["id"]);
         let state = &config["settings"][id];
@@ -316,6 +317,7 @@ pub async fn run(
                 t.step(id, "Validate output", "R4 and configured profiles", false)
                     .await?;
                 let mut report = assess::validate(&data).await?;
+                matrix = t.enabled().then(|| report.live_matrix(&data));
                 let extra = state["profile"].as_str().filter(|s| !s.is_empty());
                 if extra.is_some() || list(&policy["rules"]).iter().any(|r| r["enabled"] == true) {
                     if let Some(url) = extra {
@@ -368,6 +370,7 @@ pub async fn run(
     }
     let (id, r) = validated.context("Missing final validation")?;
     if t.enabled() {
+        t.frame["matrix"] = matrix.unwrap_or_default();
         trace::compare(&mut t.frame, &before, leaves, &data);
         let kept = t.frame["kept"].as_f64();
         t.step(
@@ -543,6 +546,10 @@ mod tests {
             .unwrap();
         assert_eq!(result["valid"], true);
         assert_eq!(trace.frame["graph"]["nodes"].as_array().unwrap().len(), 8);
+        assert_eq!(trace.frame["matrix"]["checked"], 1);
+        assert_eq!(trace.frame["matrix"]["types"], json!(["Patient"]));
+        assert_eq!(trace.frame["matrix"]["findings"], json!([]));
+        assert!(!trace.frame["matrix"].to_string().contains("2000-02-29"));
         let visited: HashSet<_> = list(&trace.frame["steps"])
             .iter()
             .map(|s| text(&s["node"]))

@@ -176,6 +176,13 @@ pub fn compare(f: &mut Value, before: &Value, original: HashMap<String, usize>, 
     }
     f["kept"] = json!((total > 0).then(|| 100. * kept as f64 / total as f64));
     let groups = crate::sources::coverage(output);
+    f["matrix"]["types"] = json!(
+        list(&groups)
+            .iter()
+            .map(|g| text(&g["type"]))
+            .collect::<Vec<_>>()
+    );
+    f["matrix"]["step"] = json!(list(&f["steps"]).len());
     let mut paths = HashSet::new();
     for d in list(&f["draft"]["decisions"]) {
         if d["action"] == "change" {
