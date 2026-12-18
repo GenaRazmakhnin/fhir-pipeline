@@ -381,3 +381,217 @@ main {
     padding: 10px;
   }
 }
+.stage {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  background: #191b26;
+}
+.stage main {
+  background: radial-gradient(ellipse at 52% 45%, #222536, #191b26);
+  min-height: 0;
+}
+.stage .card {
+  background: #2d3042;
+  color: #f2f2fa;
+  border-color: #565a73;
+  box-shadow: 0 5px 16px #0c0d1744;
+}
+.stage .card > span:last-of-type {
+  color: #c6c9dc;
+  max-width: 170px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.stage .card.finished,
+.stage .traced .react-flow__edge-path {
+  border-color: #52c9a4;
+  stroke: #52c9a4;
+}
+.stage .card.finished > span:last-of-type {
+  color: #88e7c8;
+}
+.stage .card.rejected {
+  border-color: #ff857c;
+}
+.stage .card.rejected > span:last-of-type {
+  color: #ff9991;
+}
+.stage .card.executing,
+.stage .selected .card,
+.stage .card:hover {
+  border-color: #bcafff;
+  box-shadow: 0 0 0 4px #9581ff40;
+}
+.stage .react-flow__minimap {
+  background: #282a39;
+  border-color: #45485a;
+}
+.stage .legend {
+  color: #c0c4dc;
+}
+.glyph.contract {
+  background: #e9e4fe;
+  color: #7650d3;
+}
+.glyph.mask {
+  background: #fce3ef;
+  color: #af3578;
+}
+.mode {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+  font-size: 13px;
+  color: #b8defe;
+}
+.builder {
+  border: 0;
+  border-radius: 18px;
+  width: min(440px, 94vw);
+  padding: 26px;
+  color: inherit;
+}
+.builder::backdrop {
+  background: #111322a8;
+}
+.builder h2 {
+  font-size: 20px;
+  text-transform: none;
+  letter-spacing: -0.5px;
+  margin: 6px 0;
+  color: inherit;
+}
+.builder p {
+  line-height: 1.55;
+  color: #646c82;
+}
+.builder label {
+  font-weight: 600;
+  font-size: 13px;
+  display: block;
+  margin: 18px 0;
+}
+.builder select,
+.builder input {
+  display: block;
+  border: 1px solid var(--line);
+  padding: 10px;
+  border-radius: 8px;
+  width: 100%;
+  margin-top: 6px;
+  font: inherit;
+  font-weight: 400;
+}
+.execution {
+  border-top: 1px solid #393d50;
+  padding: 5px 12px;
+  color: #edeef6;
+  background: #212430;
+  font-size: 12px;
+}
+.execution button:hover {
+  background: #34374a;
+}
+.execution svg {
+  color: #b8aaff;
+  width: 16px;
+}
+.timeline,
+.timeline > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.timeline {
+  overflow: auto;
+  padding: 7px 6px 12px;
+  white-space: nowrap;
+  color: #dee0f1;
+}
+.timeline button {
+  display: grid;
+  border: 1px solid #4b546f;
+  justify-items: start;
+  padding: 10px 14px;
+  background: #2d3144;
+  animation: appear 0.28s both;
+}
+.timeline button:disabled {
+  opacity: 1;
+}
+.timeline small {
+  color: #88e7c8;
+  letter-spacing: 0.35px;
+}
+.timeline .fault small {
+  color: #ffa79f;
+}
+.timeline .now {
+  border-color: #af96ff;
+  box-shadow: 0 0 0 3px #9b82ff24;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .building .card {
+    animation: appear 0.38s both;
+  }
+  .building .react-flow__edge {
+    animation: appear 0.35s 1.35s both;
+  }
+  .building .react-flow__node:nth-child(1) .card {
+    animation-delay: 0ms;
+  }
+  .building .react-flow__node:nth-child(2) .card {
+    animation-delay: 175ms;
+  }
+  .building .react-flow__node:nth-child(3) .card {
+    animation-delay: 350ms;
+  }
+  .building .react-flow__node:nth-child(4) .card {
+    animation-delay: 525ms;
+  }
+  .building .react-flow__node:nth-child(5) .card {
+    animation-delay: 700ms;
+  }
+  .building .react-flow__node:nth-child(6) .card {
+    animation-delay: 875ms;
+  }
+  .building .react-flow__node:nth-child(7) .card {
+    animation-delay: 1050ms;
+  }
+  .building .react-flow__node:nth-child(8) .card {
+    animation-delay: 1225ms;
+  }
+  .building .react-flow__node:nth-child(9) .card {
+    animation-delay: 1400ms;
+  }
+}
+.studio > header {
+  white-space: nowrap;
+  overflow-x: auto;
+}
+.studio > header .title {
+  max-width: 16vw;
+}
+@media (max-width: 1190px) {
+  .studio > header .status,
+  .studio > header .separator,
+  .studio > header .title,
+  .studio > header button[title="Rename pipeline"] {
+    display: none;
+  }
+  .studio > header .brand {
+    margin-right: auto;
+  }
+  .stage .legend {
+    display: none;
+  }
+}

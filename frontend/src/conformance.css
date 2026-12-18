@@ -1,0 +1,82 @@
+.cf-report {
+  margin: auto;
+  width: min(940px, 94vw);
+  max-height: 90dvh;
+  border: 0;
+  border-radius: 16px;
+  padding: 0;
+  color: #25273c;
+  background: white;
+  box-shadow: 0 24px 90px #17204e33;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cf-report::backdrop {
+  background: #1b193866;
+}
+.cf-report header,
+.cf-report section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.cf-report header {
+  position: sticky;
+  z-index: 1;
+  height: auto;
+  top: 0;
+  padding: 16px 24px;
+  background: white;
+  border-bottom: 1px solid #e6e5f2;
+}
+.cf-report main {
+  display: block;
+  padding: 4px 24px 24px;
+  height: auto;
+  overflow: visible;
+}
+.cf-report h2,
+.cf-report h3 {
+  margin: 0;
+}
+.cf-report section {
+  margin: 24px 0 10px;
+}
+.cf-report p {
+  color: #64677d;
+  overflow-wrap: anywhere;
+}
+.cf-report select {
+  width: auto;
+  padding: 7px 12px;
+  border: 1px solid #dedfeb;
+  border-radius: 8px;
+  color: #5642bd;
+  background: white;
+}
+.cf-report table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.cf-report th,
+.cf-report td {
+  padding: 10px;
+  border-bottom: 1px solid #ececf5;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.cf-report thead {
+  background: #f3f2fb;
+  color: #555379;
+}
+.cf-report .error {
+  color: #b32f48;
+}
+.cf-report .warning {
+  color: #99570b;
+}

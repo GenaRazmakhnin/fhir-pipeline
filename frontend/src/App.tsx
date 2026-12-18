@@ -1,3 +1,5 @@
+import { Builder, Execution } from "./Workflow";
+import { Snowflake, PencilLine } from "lucide-react";
 import { CoverageButton } from "./Heatmap";
 import { Cursor } from "./Loop";
 import { Inspector } from "./inspect";
@@ -9,7 +11,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   Background,
-  MiniMap,
+  MarkerType,
   addEdge,
   useReactFlow,
   useViewport,
@@ -47,7 +49,7 @@ import {
 } from "./blocks";
 import "./style.css";
 
-const storageKey = "fhir-pipeline:draft:v3";
+const storageKey = "fhir-pipeline:draft:v4";
 const fit = { padding: 48, maxZoom: 1.16 };
 const dragKey = "application/x-pipeline-block";
 
@@ -175,6 +177,16 @@ function Studio() {
   const title = useRef<HTMLInputElement>(null);
   const { nodes, edges } = graph;
   const rt = useRuntime(graph, edit);
+  const [building, build] = useState(false);
+  const locked = rt.frozen || building;
+  useEffect(() => {
+    if (!building) return;
+    const timer = setTimeout(() => {
+      build(false);
+      start();
+    }, 1950);
+    return () => clearTimeout(timer);
+  }, [building]);
   const active = nodes.find((n) => n.id === editing);
   const json = snapshot(graph);
   const visible = !!active;
@@ -184,7 +196,7 @@ function Studio() {
       70,
     );
     return () => clearTimeout(timer);
-  }, [visible, open, flow, !!rt.loop.session]);
+  }, [visible, open, flow, !!rt.loop.session, locked]);
   function start() {
     const end =
       nodes.find((n) => n.data.kind === "output") ??
@@ -202,6 +214,7 @@ function Studio() {
   }, [json]);
 
   function add(kind: Kind, event?: DragEvent) {
+    if (locked) return;
     const rect = canvas.current!.getBoundingClientRect();
     const { x, y } = flow.screenToFlowPosition({
       x: event?.clientX ?? rect.left + rect.width / 2,
@@ -237,6 +250,7 @@ function Studio() {
         <input
           className="title"
           aria-label="Pipeline name"
+          readOnly={locked}
           ref={title}
           value={graph.title}
           maxLength={48}
@@ -249,7 +263,11 @@ function Studio() {
               set({ ...graph, title: "Untitled pipeline" });
           }}
         />
-        <button title="Rename pipeline" onClick={() => title.current?.select()}>
+        <button
+          disabled={locked}
+          title="Rename pipeline"
+          onClick={() => title.current?.select()}
+        >
           <Pencil />
         </button>
         <span className="status">
@@ -257,6 +275,7 @@ function Studio() {
           {saved ? "Layout saved" : "Not saved"}
         </span>
         <button
+          disabled={locked}
           title="Restore starter pipeline"
           onClick={() => {
             if (confirm("Replace this draft with the starter pipeline?")) {
@@ -268,6 +287,46 @@ function Studio() {
           }}
         >
           <RotateCcw />
+        </button>
+        {!locked && !rt.busy && (
+          <Builder
+            selected={
+              rt.records[
+                nodes.find((n) => n.data.kind === "directory")?.id ?? ""
+              ]?.name
+            }
+            ig={rt.records[nodes.find((n) => n.data.kind === "ig")?.id ?? ""]}
+            build={(input, ig, profile) => {
+              const next = starter();
+              set(next);
+              edit(undefined);
+              show(false);
+              rt.reset({ input, ...(ig ? { ig } : {}), validate: { profile } });
+              build(true);
+            }}
+          />
+        )}
+        <button
+          className="lock-mode"
+          title={
+            rt.frozen
+              ? "Resume editing"
+              : "Run a single pipeline through successful validation first. Locks rules and mapping until reload."
+          }
+          disabled={!!rt.busy || building || (!rt.frozen && !rt.canFreeze)}
+          onClick={rt.freeze}
+        >
+          {rt.frozen ? (
+            <>
+              <PencilLine />
+              Unfreeze
+            </>
+          ) : (
+            <>
+              <Snowflake />
+              Freeze
+            </>
+          )}
         </button>
         <CoverageButton
           launch
@@ -284,101 +343,126 @@ function Studio() {
           download="pipeline.json"
         >
           <Download size={16} />
-          Export JSON
+          Export layout
         </a>
         <button
           className="primary"
-          disabled={!!rt.busy || !nodes.length}
+          disabled={building || !!rt.busy || !nodes.length}
           onClick={start}
         >
           <Play />
-          {rt.busy ? "Running…" : "Run pipeline"}
+          {building ? "Building…" : rt.busy ? "Running…" : "Run pipeline"}
         </button>
       </header>
       <div className="workspace">
-        {open && !rt.loop.session && (
+        {open && !locked && !active && !rt.loop.session && (
           <Palette add={add} close={() => show(false)} />
         )}
-        <main
-          ref={canvas}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = "copy";
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            const kind = e.dataTransfer.getData(dragKey) as Kind;
-            if (kinds.includes(kind)) add(kind, e);
-          }}
-        >
-          <Activity.Provider value={rt}>
-            <ReactFlow<Block, Edge>
-              nodes={nodes}
-              edges={edges}
-              nodeTypes={nodeTypes}
-              fitView
-              fitViewOptions={fit}
-              minZoom={0.15}
-              maxZoom={2}
-              deleteKeyCode={["Backspace", "Delete"]}
-              edgesReconnectable={false}
-              onNodesChange={(changes) =>
-                set((g) => ({ ...g, nodes: changes.applyTo(g.nodes) }))
-              }
-              onEdgesChange={(changes) =>
-                set((g) => ({ ...g, edges: changes.applyTo(g.edges) }))
-              }
-              isValidConnection={(c) =>
-                c.source !== c.target &&
-                (flow.getNode(c.source)?.data.kind === "ig") ===
-                  (c.targetHandle === "context")
-              }
-              onConnect={(c) =>
-                set((g) => ({
-                  ...g,
-                  edges: addEdge(
-                    {
-                      ...c,
-                      className:
-                        c.targetHandle === "context"
-                          ? "context-edge"
-                          : undefined,
-                    },
-                    g.edges,
-                  ),
-                }))
-              }
-              onNodeClick={(_, n) =>
-                edit(rt.loop.session?.running ? rt.loop.session.job.id : n.id)
-              }
-              onPaneClick={() => {
-                if (!rt.loop.session?.running) edit(undefined);
-              }}
-              defaultEdgeOptions={{ type: "default", interactionWidth: 24 }}
-            >
-              <Cursor rt={rt} nodes={nodes} />
-              <Background gap={20} size={1.2} color="#cdd1df" />
-              <MiniMap
-                pannable
-                zoomable
-                nodeColor="#aaa3e6"
-                maskColor="rgba(236,237,245,.65)"
-              />
-            </ReactFlow>
-          </Activity.Provider>
-          {!open && (
-            <button className="reopen toolbar" onClick={() => show(true)}>
-              <PanelLeft /> Blocks
-            </button>
-          )}
-          <Zoom />
-          <div className="legend">
-            <i />
-            Data
-            <i />
-            IG context
-          </div>
-        </main>
+        <div className="stage">
+          <main
+            className={building ? "building" : ""}
+            ref={canvas}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const kind = e.dataTransfer.getData(dragKey) as Kind;
+              if (kinds.includes(kind)) add(kind, e);
+            }}
+          >
+            <Activity.Provider value={rt}>
+              <ReactFlow<Block, Edge>
+                nodes={nodes}
+                edges={edges.map((e) => ({
+                  ...e,
+                  markerEnd:
+                    e.targetHandle === "context"
+                      ? undefined
+                      : {
+                          type: MarkerType.ArrowClosed,
+                          color: "#b5bfd8",
+                          width: 10,
+                          height: 10,
+                        },
+                  animated: rt.busy === e.target,
+                  className:
+                    (e.className ?? "") +
+                    (rt.records[e.source]?.output !== undefined
+                      ? " traced"
+                      : ""),
+                }))}
+                nodesDraggable={!locked}
+                nodesConnectable={!locked}
+                nodeTypes={nodeTypes}
+                fitView
+                fitViewOptions={fit}
+                minZoom={0.15}
+                maxZoom={2}
+                deleteKeyCode={locked ? null : ["Backspace", "Delete"]}
+                edgesReconnectable={false}
+                onNodesChange={(changes) =>
+                  set((g) => ({ ...g, nodes: changes.applyTo(g.nodes) }))
+                }
+                onEdgesChange={(changes) =>
+                  set((g) => ({ ...g, edges: changes.applyTo(g.edges) }))
+                }
+                isValidConnection={(c) =>
+                  c.source !== c.target &&
+                  (flow.getNode(c.source)?.data.kind === "ig") ===
+                    (c.targetHandle === "context")
+                }
+                onConnect={(c) =>
+                  set((g) => ({
+                    ...g,
+                    edges: addEdge(
+                      {
+                        ...c,
+                        className:
+                          c.targetHandle === "context"
+                            ? "context-edge"
+                            : undefined,
+                      },
+                      g.edges,
+                    ),
+                  }))
+                }
+                onNodeClick={(_, n) =>
+                  !building &&
+                  edit(rt.loop.session?.running ? rt.loop.session.job.id : n.id)
+                }
+                onPaneClick={() => {
+                  if (!rt.loop.session?.running) edit(undefined);
+                }}
+                defaultEdgeOptions={{ type: "default", interactionWidth: 24 }}
+              >
+                <Cursor rt={rt} nodes={nodes} />
+                <Background gap={20} size={1.2} color="#444859" />
+              </ReactFlow>
+            </Activity.Provider>
+            {!open && !locked && !active && (
+              <button className="reopen toolbar" onClick={() => show(true)}>
+                <PanelLeft /> Blocks
+              </button>
+            )}
+            {locked && (
+              <div className="mode">
+                {building
+                  ? "Building workflow…"
+                  : "❄ Frozen · This tab only · Agent off"}
+              </div>
+            )}
+            <Zoom />
+            <div className="legend">
+              <i />
+              Data
+              <i />
+              IG context
+            </div>
+          </main>
+          <Execution rt={rt} go={edit} />
+        </div>
         {active && (
           <Inspector
             key={active.id}

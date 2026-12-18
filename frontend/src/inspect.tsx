@@ -1,3 +1,6 @@
+import ContractEditor from "./ContractEditor";
+import MaskEditor from "./MaskEditor";
+import ConformanceReport from "./ConformanceReport";
 import { CoverageButton } from "./Heatmap";
 import { Folder } from "./Folder";
 import { Loop } from "./Loop";
@@ -320,7 +323,7 @@ function Review({
         </details>
         <button
           className="minor"
-          disabled={busy}
+          disabled={busy || rt.frozen}
           onClick={() => void rt.review(id, body)}
         >
           {busy
@@ -419,6 +422,38 @@ function Server({ rt, node }: Props) {
   );
 }
 
+function RunSummary({ rt, node, go }: Props) {
+  const path = rt.ancestors(node.id).reverse();
+  const output = rt.records[node.id].output;
+  const info = useMemo(() => inventory(output), [output]);
+  return (
+    <>
+      <h3>Output overview</h3>
+      <div className="result-types">
+        {info.counts.map(([type, n]) => (
+          <span key={type}>
+            {type} · {n.toLocaleString()}
+          </span>
+        ))}
+      </div>
+      <div className="result-stages">
+        {path.map((n) => {
+          const r = rt.records[n.id];
+          return (
+            <button key={n.id} onClick={() => go(n.id)}>
+              <Glyph kind={n.data.kind} />
+              {n.data.label}
+              <small>{r?.status}</small>
+            </button>
+          );
+        })}
+      </div>
+      <p>
+        Only structure and counts are shown. Delivery requires confirmation.
+      </p>
+    </>
+  );
+}
 export function Inspector(
   props: Props & {
     rename: (name: string) => void;
@@ -435,7 +470,12 @@ export function Inspector(
   const parent = rt.parent(id);
   const input = rt.upstream(id);
   const pkg = rt.context(id);
-  const pass = r.pass ?? (input !== undefined && inventory(input).fhir);
+  const pass = useMemo(
+    () =>
+      r.pass ??
+      (kind === "transform" && input !== undefined && inventory(input).fhir),
+    [kind, input, r.pass],
+  );
   const [error, warn] = useState("");
   const next = nodes.find((n) => rt.parent(n.id)?.id === id);
   const [loading, setLoading] = useState(false);
@@ -446,6 +486,8 @@ export function Inspector(
     input: "Load input",
     directory: "Load input",
     summary: "Analyze source",
+    contract: "Apply rules",
+    mask: "Run mask",
     transform: "Run mapping",
     validate: "Validate",
     output: "Preview output",
@@ -458,13 +500,18 @@ export function Inspector(
         <Glyph kind={kind} />
         <input
           aria-label="Block name"
+          readOnly={rt.frozen}
           value={label}
           onChange={(e) => props.rename(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();
           }}
         />
-        <button title="Delete block" onClick={props.remove}>
+        <button
+          title="Delete block"
+          disabled={rt.frozen}
+          onClick={props.remove}
+        >
           <Trash2 />
         </button>
         <button
@@ -480,7 +527,10 @@ export function Inspector(
       <div className="inspect-body">
         {(error || r.error) && <div className="bad">{error || r.error}</div>}
         {(kind === "input" || kind === "directory") && <Source {...props} />}
-        {kind === "ig" && (
+        {kind === "ig" && rt.frozen && (
+          <p>{r.ig?.name ?? "Base R4"} · Frozen</p>
+        )}
+        {kind === "ig" && !rt.frozen && (
           <>
             <label className="drop">
               <Upload />
@@ -547,7 +597,45 @@ export function Inspector(
           ) : (
             <p>Load a source to inspect its shape and FHIR resources.</p>
           ))}
-        {kind === "transform" && (
+        {(kind === "contract" || kind === "mask") &&
+          (input === undefined ? (
+            <p>Choose a file and run the preceding blocks first.</p>
+          ) : rt.frozen ? (
+            <>
+              <h3>Frozen settings</h3>
+              <p>{r.status ?? "Run to check this input."}</p>
+              {r.contractReport?.details.map((d, i) => (
+                <p key={i}>
+                  {d.type}.{d.path} · {d.reason} × {d.count}
+                </p>
+              ))}
+              <pre>
+                {JSON.stringify(r.contract ?? r.mask ?? "Off", null, 2)}
+              </pre>
+            </>
+          ) : kind === "contract" ? (
+            <ContractEditor
+              input={input}
+              config={r.contract}
+              onChange={(contract) => rt.patch(id, { contract })}
+              report={r.contractReport}
+              ig={pkg?.bytes}
+            />
+          ) : (
+            <MaskEditor
+              input={input}
+              config={r.mask}
+              onChange={(mask) => rt.patch(id, { mask })}
+              report={r.maskReport}
+            />
+          ))}
+        {kind === "transform" && rt.frozen && (
+          <>
+            <h3>Frozen mapping</h3>
+            <pre>{r.pass ? "Pass-through" : r.map}</pre>
+          </>
+        )}
+        {kind === "transform" && !rt.frozen && (
           <>
             <h3>Mapping mode</h3>
             <div className="tabs">
@@ -639,6 +727,7 @@ export function Inspector(
             <h3>Validation profile</h3>
             <select
               className="field"
+              disabled={rt.frozen}
               value={r.profile || ""}
               onChange={(e) => rt.patch(id, { profile: e.target.value })}
             >
@@ -655,6 +744,15 @@ export function Inspector(
             </p>
             {r.report && (
               <>
+                <ConformanceReport
+                  input={rt.origin(id)}
+                  output={r.output}
+                  report={r.report}
+                  previous={r.previous}
+                  ig={pkg?.bytes}
+                  profile={r.profile}
+                  violations={rt.violations(id)}
+                />
                 <Findings report={r.report} previous={r.previous} />
                 {parent && (
                   <button className="minor" onClick={() => go(parent.id)}>
@@ -669,7 +767,19 @@ export function Inspector(
         {kind === "output" &&
           (r.output !== undefined ? (
             <>
-              <CoverageButton data={r.output} />
+              <RunSummary {...props} />
+              <CoverageButton data={r.output} before={rt.origin(id)} />
+              {parent && rt.records[parent.id]?.report && (
+                <ConformanceReport
+                  input={rt.origin(id)}
+                  output={r.output}
+                  report={rt.records[parent.id].report!}
+                  previous={rt.records[parent.id].previous}
+                  ig={rt.context(parent.id)?.bytes}
+                  profile={rt.records[parent.id].profile}
+                  violations={rt.violations(id)}
+                />
+              )}
               <Preview value={r.output} />
             </>
           ) : (

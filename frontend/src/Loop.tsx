@@ -214,6 +214,12 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
                   label="Compare completeness"
                 />
               )}
+              {a.kept != null && (
+                <div className={a.kept < 100 ? "bad" : "good"}>
+                  {a.kept.toFixed(2)}% of populated fields retained vs first
+                  output
+                </div>
+              )}
               {a.failure && <div className="bad">{a.failure}</div>}
               {a.report && (
                 <div className={a.report.valid ? "good" : "bad"}>
@@ -225,15 +231,20 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
                   ))}
                 </div>
               )}
-              {!running && a.code !== job.code && (
-                <button
-                  className="primary"
-                  onClick={() => rt.patch(job.id, { map: a.code, pass: false })}
-                >
-                  <ArrowUpRight />
-                  Use this draft
-                </button>
-              )}
+              {!running &&
+                a.report?.valid &&
+                (a.kept ?? 100) >= 100 &&
+                a.code !== job.code && (
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      rt.patch(job.id, { map: a.code, pass: false })
+                    }
+                  >
+                    <ArrowUpRight />
+                    Use this draft
+                  </button>
+                )}
             </>
           )}
         </>

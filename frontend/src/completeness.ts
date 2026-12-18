@@ -59,9 +59,14 @@ function fits(path: string) {
   );
 }
 
-function add(group: Accumulator, type: string, row: Record<string, unknown>) {
+function add(
+  group: Accumulator,
+  type: string,
+  row: Record<string, unknown>,
+  seed: boolean,
+) {
   const { fields } = group;
-  if (!group.total && type === "Patient") {
+  if (seed && !group.total && type === "Patient") {
     for (const path of patientFields)
       fields.set(path, { path, present: 0, last: 0, buckets: [] });
   }
@@ -104,7 +109,7 @@ function add(group: Accumulator, type: string, row: Record<string, unknown>) {
   }
 }
 
-export function completeness(value: unknown): Group[] {
+export function completeness(value: unknown, seed = true): Group[] {
   const groups = new Map<string, Accumulator>();
   let records = 0;
   function collect(item: unknown, depth: number) {
@@ -123,7 +128,7 @@ export function completeness(value: unknown): Group[] {
     ) {
       const group = groups.get(type) ?? { total: 0, fields: new Map() };
       groups.set(type, group);
-      add(group, type, row);
+      add(group, type, row, seed);
       records++;
     }
     for (const child of Object.values(row)) collect(child, depth + 1);
@@ -135,7 +140,7 @@ export function completeness(value: unknown): Group[] {
     for (const row of Array.isArray(value) ? value : [value]) {
       if (group.total >= 250000) break;
       if (row && typeof row === "object" && !Array.isArray(row))
-        add(group, "JSON", row);
+        add(group, "JSON", row, seed);
     }
     if (group.total) groups.set("JSON", group);
   }

@@ -1,3 +1,10 @@
+import {
+  applyContract,
+  createContract,
+  type ContractConfig,
+  type ContractReport,
+} from "./contract";
+import { applyMask, type MaskConfig, type MaskReport } from "./mask";
 import { useIterations } from "./iterations";
 import { useEffect, useRef, useState } from "react";
 import type { Pipeline, Block } from "./blocks";
@@ -6,6 +13,11 @@ import { propose, transform, validate, inspectIG } from "./engine";
 
 export type Report = Awaited<ReturnType<typeof validate>>;
 export type RecordState = {
+  contract?: ContractConfig;
+  contractReport?: ContractReport;
+  mask?: MaskConfig;
+  maskReport?: MaskReport;
+  effective?: { pass: boolean; map?: string };
   input?: unknown;
   name?: string;
   map?: string;
@@ -30,6 +42,11 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   const loop = useIterations();
   const [records, set] = useState<Records>({});
   const [busy, setBusy] = useState("");
+  const [frozen, lock] = useState(false);
+  const lockedRef = useRef(false);
+  const [events, log] = useState<
+    { id: string; label: string; result: string; failed: boolean; ms: number }[]
+  >([]);
   const epoch = useRef(0);
   const { nodes, edges } = graph;
   function upstream(id: string) {
@@ -38,9 +55,15 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     while (prev && !seen.has(prev.id)) {
       seen.add(prev.id);
       const record = records[prev.id];
+      if (record?.contractReport?.violations) return undefined;
       if (record?.output !== undefined) return record.output;
       if (record?.input !== undefined) return record.input;
-      if (prev.data.kind !== "summary") break;
+      if (
+        prev.data.kind !== "summary" &&
+        !(prev.data.kind === "mask" && !record?.mask) &&
+        !(prev.data.kind === "contract" && !record?.contract)
+      )
+        break;
       prev = parent(prev.id);
     }
   }
@@ -61,9 +84,63 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
       .map((e) => records[e.source])
       .find((s) => s?.bytes);
   }
+  function ancestors(id: string) {
+    const chain: Block[] = [];
+    let node = parent(id);
+    while (node && !chain.includes(node)) {
+      chain.push(node);
+      node = parent(node.id);
+    }
+    return chain;
+  }
+  function origin(id: string) {
+    return records[ancestors(id).at(-1)?.id ?? id]?.input;
+  }
+  function violations(id: string) {
+    return ancestors(id).reduce(
+      (n, b) => n + (records[b.id]?.contractReport?.violations ?? 0),
+      0,
+    );
+  }
+  const target =
+    nodes.find((n) => n.data.kind === "output") ??
+    nodes.find((n) => n.data.kind === "validate");
+  const path = target ? [target, ...ancestors(target.id)] : [];
+  const check = path.find((n) => !["output", "summary"].includes(n.data.kind));
+  const canFreeze =
+    !!target &&
+    !!records[target.id]?.status &&
+    check?.data.kind === "validate" &&
+    records[check.id]?.report?.valid === true &&
+    !violations(target.id) &&
+    nodes.every(
+      (n) => path.includes(n) || ["ig", "server"].includes(n.data.kind),
+    ) &&
+    !Object.values(records).some((r) => r.review?.pending);
+  function freeze() {
+    if (frozen) {
+      lockedRef.current = false;
+      lock(false);
+      return;
+    }
+    if (!canFreeze || busy || loop.session?.running) return;
+    loop.cancel(true);
+    set((all) =>
+      Object.fromEntries(
+        Object.entries(all).map(([id, r]) => [
+          id,
+          { ...r, ...r.effective, review: undefined },
+        ]),
+      ),
+    );
+    lockedRef.current = true;
+    lock(true);
+  }
   function cleared(r: RecordState): RecordState {
     const { input, name, map, pass, bytes, ig, profile } = r;
     return {
+      contract: r.contract,
+      mask: r.mask,
       input,
       name,
       map,
@@ -86,6 +163,8 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   }, [signature]);
 
   function patch(id: string, changes: RecordState) {
+    if (lockedRef.current && !("error" in changes) && !("input" in changes))
+      return;
     loop.cancel(true);
     epoch.current++;
     setBusy("");
@@ -108,11 +187,14 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
       return next;
     });
   }
-  function reset() {
+  function reset(initial: Records = {}) {
+    lockedRef.current = false;
+    lock(false);
+    log([]);
     loop.cancel(true);
     epoch.current++;
     setBusy("");
-    set({});
+    set(initial);
   }
 
   async function dropFile(id: string, file: File) {
@@ -135,6 +217,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   }
   // Keep agent output when the inspector is closed. Edits invalidate pending reviews.
   async function review(id: string, body: unknown) {
+    if (lockedRef.current) return;
     const key = JSON.stringify(body);
     const pending = { key, pending: true };
     set((all) => ({ ...all, [id]: { ...all[id], review: pending } }));
@@ -181,6 +264,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   async function run(end: Block) {
     if (loop.session?.running) return;
     const token = ++epoch.current;
+    log([]);
     let current = end;
     const chain: Block[] = [];
     try {
@@ -216,6 +300,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
         });
         return next;
       });
+      let blocked: Block | undefined;
       let data: unknown;
       let report: Report | undefined;
       let validation: Block | undefined;
@@ -226,6 +311,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           id,
           data: { kind },
         } = node;
+        const started = performance.now();
         const state = records[id] ?? {};
         const change: RecordState = {};
         setBusy(id);
@@ -244,12 +330,42 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           change.status = info.counts.length
             ? info.counts.length + " resource types"
             : info.paths.length + " paths";
+        } else if (kind === "contract") {
+          // A locked contract stays fixed across source changes, including in Frozen mode.
+          change.contract = state.contract ?? createContract(data);
+          const result = applyContract(data, change.contract);
+          change.contractReport = result.report;
+          const { violations, warnings, excluded } = result.report;
+          if (violations) blocked = node;
+          change.status = violations
+            ? violations + " violations"
+            : warnings
+              ? warnings + " warnings"
+              : excluded
+                ? excluded + " excluded"
+                : "Contract met";
+          data = result.output;
+          validation = undefined;
+          report = undefined;
+        } else if (kind === "mask") {
+          const result = await applyMask(data, state.mask);
+          change.maskReport = result.report;
+          change.status = state.mask
+            ? result.report.changed + " changes"
+            : "Off · unchanged";
+          data = result.output;
+          validation = undefined;
+          report = undefined;
         } else if (kind === "transform") {
           const pass = state.pass ?? inventory(data).fhir;
+          change.effective = {
+            pass,
+            map: pass ? state.map : (state.map ?? propose(data)),
+          };
           if (pass) {
             change.status = "Pass-through";
           } else {
-            const map = state.map ?? propose(data);
+            const map = change.effective.map!;
             if (!map.trim())
               throw new Error(
                 "No automatic mapping for these fields. Enter FML to continue.",
@@ -281,7 +397,19 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
             throw new Error("Send one resource or a collection Bundle.");
         } else change.status = "Ready";
         if (token !== epoch.current) return;
-        const output = data;
+        log((old) => [
+          ...old,
+          {
+            id,
+            label: node.data.label,
+            result: change.status ?? "Done",
+            failed:
+              !!change.contractReport?.violations ||
+              change.report?.valid === false,
+            ms: Math.round(performance.now() - started),
+          },
+        ]);
+        const output = blocked ? undefined : data;
         set((all) => ({
           ...all,
           [id]: {
@@ -292,12 +420,26 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
             ...change,
           },
         }));
+        if (blocked) {
+          edit(blocked.id);
+          return;
+        }
       }
       if (token === epoch.current)
         edit(report && !report.valid ? validation?.id : end.id);
     } catch (e) {
       if (token !== epoch.current) return;
       const id = current.id;
+      log((old) => [
+        ...old,
+        {
+          id,
+          label: current.data.label,
+          result: "Execution stopped",
+          failed: true,
+          ms: 0,
+        },
+      ]);
       patch(id, { error: e instanceof Error ? e.message : String(e) });
       edit(id);
     } finally {
@@ -306,6 +448,13 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   }
   return {
     loop,
+    ancestors,
+    events,
+    frozen,
+    freeze,
+    canFreeze,
+    origin,
+    violations,
     records,
     busy:
       busy || (loop.session?.running ? loop.session.steps.at(-1)?.node : ""),

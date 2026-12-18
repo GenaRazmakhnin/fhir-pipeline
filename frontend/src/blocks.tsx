@@ -10,6 +10,8 @@ import {
 } from "@xyflow/react";
 import {
   FolderOpen,
+  ListChecks,
+  VenetianMask,
   Sparkles,
   Server,
   FileJson,
@@ -37,6 +39,18 @@ export const library = {
     group: "Processing",
     icon: Sparkles,
     detail: "Inventory & review",
+  },
+  contract: {
+    title: "Data contract",
+    group: "Processing",
+    icon: ListChecks,
+    detail: "Coverage & rules",
+  },
+  mask: {
+    title: "Mask fields",
+    group: "Processing",
+    icon: VenetianMask,
+    detail: "Optional · off",
   },
   ig: {
     title: "IG Package",
@@ -72,7 +86,10 @@ export const library = {
 
 export type Kind = keyof typeof library;
 export const kinds = Object.keys(library) as Kind[];
-export type Block = Node<{ kind: Kind; label: string }, "block">;
+export type Block = Node<
+  { kind: Kind; label: string; folded?: boolean },
+  "block"
+>;
 export type Pipeline = { title: string; nodes: Block[]; edges: Edge[] };
 
 export function block(kind: Kind, x: number, y: number, id: string): Block {
@@ -85,28 +102,39 @@ export function block(kind: Kind, x: number, y: number, id: string): Block {
 }
 
 export function starter(): Pipeline {
+  const chain = [
+    "input",
+    "summary",
+    "contract",
+    "mask",
+    "transform",
+    "validate",
+    "output",
+    "server",
+  ];
   return {
     title: "Directory mapping",
     nodes: [
-      block("directory", 0, 205, "input"),
-      block("summary", 238, 205, "summary"),
-      block("transform", 476, 205, "transform"),
-      block("validate", 714, 205, "validate"),
-      block("output", 952, 205, "output"),
-      block("ig", 595, 0, "ig"),
-      block("server", 952, 400, "server"),
-    ],
+      block("directory", 0, 0, "input"),
+      block("summary", 266, 0, "summary"),
+      block("contract", 532, 0, "contract"),
+      block("mask", 798, 0, "mask"),
+      block("transform", 798, 390, "transform"),
+      block("validate", 532, 390, "validate"),
+      block("output", 266, 390, "output"),
+      block("ig", 532, 195, "ig"),
+      block("server", 0, 390, "server"),
+    ].map((n) => ({ ...n, data: { ...n.data, folded: true } })),
     edges: [
-      ...["input", "summary", "transform", "validate", "output"].map(
-        (source, i) => ({
-          id: "e" + i,
-          source,
-          target: ["summary", "transform", "validate", "output", "server"][i],
-        }),
-      ),
-      ...["transform", "validate"].map((target) => ({
+      ...chain.slice(0, -1).map((source, i) => ({
+        id: "e" + i,
+        source,
+        target: chain[i + 1],
+      })),
+      ...["contract", "transform", "validate"].map((target) => ({
         id: "ig-" + target,
         source: "ig",
+        sourceHandle: target === "contract" ? "up" : "down",
         target,
         targetHandle: "context",
         className: "context-edge",
@@ -131,12 +159,26 @@ function BlockCard({ data, id }: NodeProps<Block>) {
   const step = rt?.loop.session?.running
     ? rt.loop.session.steps.at(-1)
     : undefined;
-  const bad = r?.error || r?.report?.valid === false;
-  const { kind, label } = data;
-  const processor = kind === "transform" || kind === "validate";
+  const bad =
+    r?.contractReport?.violations || r?.error || r?.report?.valid === false;
+  const { kind, label, folded } = data;
+  const reverse =
+    folded && ["transform", "validate", "output", "server"].includes(kind);
+  const processor =
+    kind === "contract" || kind === "transform" || kind === "validate";
   return (
     <div
-      className={"card " + kind}
+      className={
+        "card " +
+        kind +
+        (running
+          ? " executing"
+          : bad
+            ? " rejected"
+            : r?.output !== undefined
+              ? " finished"
+              : "")
+      }
       onDragOver={(e) => {
         if (kind === "input" && e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -155,15 +197,35 @@ function BlockCard({ data, id }: NodeProps<Block>) {
       {!["input", "directory", "ig"].includes(kind) && (
         <Handle
           type="target"
-          position={kind === "server" ? Position.Top : Position.Left}
+          position={
+            reverse
+              ? kind === "transform"
+                ? Position.Top
+                : Position.Right
+              : kind === "server"
+                ? Position.Top
+                : Position.Left
+          }
           title="Data input"
         />
       )}
       {processor && (
         <Handle
           type="target"
-          position={Position.Top}
+          position={
+            folded && kind === "contract" ? Position.Bottom : Position.Top
+          }
+          style={folded && kind === "transform" ? { left: "16%" } : undefined}
           id="context"
+          className="ig-port"
+          title="IG package"
+        />
+      )}
+      {folded && kind === "ig" && (
+        <Handle
+          id="up"
+          type="source"
+          position={Position.Top}
           className="ig-port"
           title="IG package"
         />
@@ -184,10 +246,15 @@ function BlockCard({ data, id }: NodeProps<Block>) {
       {kind !== "server" && (
         <Handle
           type="source"
+          id={folded && kind === "ig" ? "down" : undefined}
           position={
-            kind === "ig" || kind === "output"
-              ? Position.Bottom
-              : Position.Right
+            reverse
+              ? Position.Left
+              : kind === "ig" ||
+                  kind === "output" ||
+                  (folded && kind === "mask")
+                ? Position.Bottom
+                : Position.Right
           }
           className={kind === "ig" ? "ig-port" : ""}
           title={kind === "ig" ? "IG package" : "Data output"}

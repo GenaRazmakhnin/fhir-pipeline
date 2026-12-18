@@ -164,7 +164,7 @@ export function Folder({
         </details>
         <button
           className="minor"
-          disabled={busy}
+          disabled={busy || rt.frozen}
           onClick={() => rt.review(id, body)}
         >
           <Sparkles />

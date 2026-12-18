@@ -1,3 +1,4 @@
+import { retention } from "./conformance";
 import { useRef, useState } from "react";
 import { transform, validate } from "./engine";
 import { inventory, request } from "./inventory";
@@ -18,6 +19,7 @@ type Attempt = {
   output?: unknown;
   report?: Report;
   failure?: string;
+  kept?: number | null;
 };
 type Step = {
   index: number;
@@ -145,6 +147,22 @@ export function useIterations() {
       );
       const { checked, valid, issues: diagnostics } = attempt.report;
       issues = diagnostics.map((d) => d.path.slice(0, 150) + " " + d.hint);
+      if (index && attempts[0].output !== undefined) {
+        attempt.kept = retention(attempts[0].output, attempt.output);
+        if (attempt.kept != null && attempt.kept < 100) {
+          issues.push(
+            "Preserve populated fields of the original output. Only " +
+              attempt.kept.toFixed(2) +
+              " percent retained.",
+          );
+          await step(
+            job.id,
+            "Field coverage decreased",
+            attempt.kept.toFixed(2) + "% retained vs first output",
+            true,
+          );
+        }
+      }
       await step(
         job.validation || job.id,
         valid ? "Validation passed" : "Validation failed",
@@ -185,7 +203,11 @@ export function useIterations() {
         }
         code = candidate;
         await evaluate();
-        if (attempts[index].report?.valid) break;
+        if (
+          attempts[index].report?.valid &&
+          (attempts[index].kept ?? 100) >= 100
+        )
+          break;
       }
     } catch (e) {
       if (current())

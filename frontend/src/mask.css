@@ -1,0 +1,70 @@
+.mask-editor :is(select, input:not([type="checkbox"])) {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: white;
+  color: inherit;
+  padding: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+.mask-presets,
+.mask-link,
+.mask-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.mask-presets {
+  flex-wrap: wrap;
+}
+.mask-editor input[type="checkbox"] {
+  accent-color: var(--purple);
+}
+.mask-filters > * {
+  flex: 1;
+}
+.mask-list {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  max-height: 350px;
+  overflow: auto;
+}
+.mask-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 42px 105px;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  min-height: 40px;
+}
+.mask-list > div + div {
+  border-top: 1px solid var(--line);
+}
+.mask-list small {
+  text-align: right;
+  color: #65677d;
+  font-size: 11px;
+}
+.mask-list .masked {
+  background: #f6f3ff;
+  color: #5942bf;
+}
+.mask-list span {
+  padding-left: 7px;
+}
+.mask-editor .line {
+  font-size: 12px;
+  padding: 5px 0;
+}
+.mask-editor .line span {
+  white-space: nowrap;
+}
+.mask-shape summary {
+  cursor: pointer;
+  color: var(--purple);
+  margin-top: 12px;
+  font-weight: 550;
+}

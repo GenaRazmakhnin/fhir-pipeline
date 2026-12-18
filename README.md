@@ -25,7 +25,16 @@ npm run dev:web
 
 The directory browser includes JSON files up to eight folders deep and skips hidden files and symlinks. Limits are 16 MiB per file, 10,000 scanned directory entries, 256 JSON files and 64 MiB per aggregate scan. The completeness API limits reports to 250,000 resources, 64 types and 256 paths per type. Check skipped and truncated flags when interpreting reports.
 
-## Demo
+## Quick demo
+
+Choose **Auto-build**, select `person.json`, optionally load an R4 package and pick a profile. **Replace & run** replaces the layout and session settings, builds a single pipeline and runs through JSON Output locally. It uses the built-in Patient mapping for recognized JSON fields and passes FHIR through. Other shapes need an FML draft. The execution bar expands into individual steps. Open the conformance report from Validate or JSON Output.
+
+- **Data contract** locks the observed paths on the first run. To demonstrate a failed contract, auto-build from `patients-10000.json`, edit the Patient rules, mark `birthDate` required, lock and run. The graph stops before masking with 5,000 missing dates. No dates are fabricated. New fields are excluded and reported. Check warnings, especially on inputs above the scan limits or keys containing dots. Bundle entry metadata is preserved. IG selection covers unconditional minimums only.
+- **Mask fields** starts off. Try Pseudonymize or Minimize, review the path list, then rerun. HMAC tokens use an in-memory random key that changes on reload. Presets match common field names and can miss identifiers, extensions and free text. This is a demo transformation, with no guarantee of de-identification.
+- **Improve FML with Codex** shows a live step sequence. Draft acceptance requires successful validation and no decline in populated field counts relative to the first output when comparable. Counts are grouped by resource type and leaf path. They cannot detect semantic changes or match people across records.
+- **Freeze** pins the current mapping mode, FML, rules, masking and validation settings after successful validation. A different file can run against the same configuration. Editing and agent actions are disabled until Unfreeze. The lock lasts for this page session only. It does not deploy a worker or schedule jobs.
+
+## Manual workflow
 
 1. Click **Directory** and **Analyze source**. Inspect the whole folder or select a synthetic file. Directory summaries and completeness reports are computed on the server. File selection for mapping loads the actual document into browser memory.
 2. Open **Field completeness**. Select a file and a baseline. For the two demo Bundles, Patient.birthDate is 50% filled against 80% in the baseline. Select **Show changes** for a difference heatmap when the denominators match. Columns represent consecutive groups of 500 resources in file order. No identity matching takes place. A repeated field counts at most once per resource. Blank strings, nulls and empty containers are missing. False and zero count as present. Patient has a set of predefined R4 paths in addition to observed fields. Other resource types show observed paths. Missing optional fields are not conformance failures.
@@ -34,7 +43,7 @@ The directory browser includes JSON files up to eight folders deep and skips hid
 5. To enable optional **Codex** actions, install and sign into Codex CLI, then add `FHIR_AGENT=codex` to the API environment. The directory summary sends aggregate metadata only on request. **Improve FML with Codex** sends the visible draft, goal, profile URL, field paths and diagnostic hints. Review the payload for sensitive field names or code literals. The model receives no raw source document. Each loop allows up to three calls, runs local checks and keeps changes separate until accepted. Stopping the loop ignores pending results. An already submitted request can continue on the backend.
 6. See [FHIR sandbox setup](FHIR-SANDBOX.md) for Docker or an external endpoint. **FHIR Server** requires a validated single resource or a collection Bundle and an explicit send action. A pipeline run alone never delivers data.
 
-The browser saves and exports the graph layout. Source documents, maps, package bytes and reports are session-only. Download edited FML separately. The UI displays structural metadata and statistics. It does not anonymize files. Anyone with API access can retrieve source files, invoke configured agent reviews and request writes to the configured server.
+The browser saves and exports the graph layout. Source documents, maps, package bytes and reports are session-only. Download edited FML separately. The UI displays structural metadata and statistics. Source files remain unchanged. Only downstream blocks receive masked output when configured. Anyone with API access can retrieve source files, invoke configured agent reviews and request writes to the configured server.
 
 ## Checks
 

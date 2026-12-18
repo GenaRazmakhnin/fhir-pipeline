@@ -340,25 +340,159 @@ header .export:hover {
     max-width: 21vw;
   }
 }
-.improve,.loop{margin:12px 0;width:100%}
-.loop{border:1px solid #dcd7fc;border-radius:14px;background:#f8f7ff;padding:14px}
-.loop>.line:first-child{margin:0 0 8px;color:#5745b6;font-weight:650}
-.loop .steps{max-height:212px;overflow:auto;background:white;border-radius:8px;border:1px solid var(--line)}
-.steps button{width:100%;justify-content:flex-start;align-items:flex-start;text-align:left;font-size:12px;font-weight:600;padding:10px;line-height:1.5}
-.steps small{display:block;font-weight:400;font-size:11px;color:#657087}
-.steps button:disabled{opacity:1}
-.steps button>svg{flex:none;color:#199979}
-.steps .problem svg{color:#d75465}
-.steps .live,.versions .picked{background:#ece8ff;color:#6144c9}
-.loop .versions{justify-content:flex-start}
-.loop .versions>*:last-child{margin-left:0}
-.loop .goal{min-height:84px;background:white}
-.pulse{width:11px;height:11px;border-radius:50%;background:#845cf6;animation:pulsing 1.3s ease infinite;margin:3px;flex:none}
-@keyframes pulsing{50%{box-shadow:0 0 0 6px #845cf628}}
-.agent-pointer{pointer-events:none;position:absolute;top:0;left:0;transition:transform .32s ease;z-index:50;display:flex;align-items:flex-start}
-.agent-pointer b{background:#6949d7;color:white;border-radius:6px;padding:5px 10px;font-size:14px;margin:25px 0 0 -7px;box-shadow:0 4px 12px #23224433}
-.loop pre{background:white;max-height:265px}
-.loop .diff span{display:block;min-width:max-content}
-.added{background:#e3f9ee;color:#03684c}
-.removed{background:#ffe7eb;color:#a4304b}
-.loop .diff{padding:4px}
+.improve,
+.loop {
+  margin: 12px 0;
+  width: 100%;
+}
+.loop {
+  border: 1px solid #dcd7fc;
+  border-radius: 14px;
+  background: #f8f7ff;
+  padding: 14px;
+}
+.loop > .line:first-child {
+  margin: 0 0 8px;
+  color: #5745b6;
+  font-weight: 650;
+}
+.loop .steps {
+  max-height: 212px;
+  overflow: auto;
+  background: white;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.steps button {
+  width: 100%;
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 10px;
+  line-height: 1.5;
+}
+.steps small {
+  display: block;
+  font-weight: 400;
+  font-size: 11px;
+  color: #657087;
+}
+.steps button:disabled {
+  opacity: 1;
+}
+.steps button > svg {
+  flex: none;
+  color: #199979;
+}
+.steps .problem svg {
+  color: #d75465;
+}
+.steps .live,
+.versions .picked {
+  background: #ece8ff;
+  color: #6144c9;
+}
+.loop .versions {
+  justify-content: flex-start;
+}
+.loop .versions > *:last-child {
+  margin-left: 0;
+}
+.loop .goal {
+  min-height: 84px;
+  background: white;
+}
+.pulse {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #845cf6;
+  animation: pulsing 1.3s ease infinite;
+  margin: 3px;
+  flex: none;
+}
+@keyframes pulsing {
+  50% {
+    box-shadow: 0 0 0 6px #845cf628;
+  }
+}
+.agent-pointer {
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  transition: transform 0.32s ease;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+}
+.agent-pointer b {
+  background: #6949d7;
+  color: white;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 14px;
+  margin: 25px 0 0 -7px;
+  box-shadow: 0 4px 12px #23224433;
+}
+.loop pre {
+  background: white;
+  max-height: 265px;
+}
+.loop .diff span {
+  display: block;
+  min-width: max-content;
+}
+.added {
+  background: #e3f9ee;
+  color: #03684c;
+}
+.removed {
+  background: #ffe7eb;
+  color: #a4304b;
+}
+.loop .diff {
+  padding: 4px;
+}
+.result-types {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.result-types span {
+  background: #ece9ff;
+  color: #513bb8;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.result-stages {
+  margin: 16px 0;
+  display: grid;
+  gap: 3px;
+}
+.result-stages button {
+  justify-content: flex-start;
+  font-size: 13px;
+  gap: 10px;
+  padding: 5px;
+}
+.result-stages small {
+  margin-left: auto;
+  color: #646b7e;
+  max-width: 46%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.result-stages .glyph {
+  height: 28px;
+  width: 28px;
+  border-radius: 7px;
+}
+.result-stages .glyph svg {
+  width: 17px;
+}
