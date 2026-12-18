@@ -2,6 +2,7 @@
 //! report atomically, so a failing scan never replaces the last good snapshot.
 mod acceptance;
 mod assembly;
+pub(crate) mod profiles;
 mod delivery;
 use crate::native;
 use crate::sources::{FileInfo, Root, Source};

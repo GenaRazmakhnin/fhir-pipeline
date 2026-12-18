@@ -1,6 +1,6 @@
 use super::*;
 
-fn snapshot(graph: &Value, settings: &str) -> Result<Value> {
+pub(crate) fn snapshot(graph: &Value, settings: &str) -> Result<Value> {
     let env: Value = serde_json::from_str(settings)?;
     let body = env["body"].as_str().context("Missing frozen graph")?;
     ensure!(env["sha256"] == hash(body.as_bytes()));
@@ -68,7 +68,7 @@ fn kind(n: &Value) -> &str {
 }
 // Data chains are independent. IG context and delivery links never carry
 // records during preview or replay. Bindings select a chain, never a disk path.
-fn branch<'a>(graph: &'a Value, path: &str) -> Result<Vec<&'a Value>> {
+pub(crate) fn branch<'a>(graph: &'a Value, path: &str) -> Result<Vec<&'a Value>> {
     let nodes = list(&graph["nodes"]);
     let active: HashMap<_, _> = nodes
         .iter()

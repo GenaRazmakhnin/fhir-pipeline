@@ -146,6 +146,7 @@ pub async fn check(
         let mut stack = vec![];
         collect(data, &mut stack);
         report.assignments = 0;
+        report.matches.clear();
         while let Some(r) = stack.pop() {
             let kind = text(&r["resourceType"]).to_owned();
             let applicable: Vec<_> = rules.iter().filter(|rule| rule["type"] == kind).collect();
@@ -158,6 +159,10 @@ pub async fn check(
                     }
                     for rule in applicable.iter().filter(|rule| rule["group"] == group) {
                         if ctx.matches(text(&rule["expression"]), r).await? {
+                            *report
+                                .matches
+                                .entry(text(&rule["id"]).to_owned())
+                                .or_default() += 1;
                             if group == "common" {
                                 common.push(*rule)
                             } else {
@@ -199,13 +204,48 @@ pub async fn check(
                         .validator
                         .validate(r, vec![kind.clone(), url.into()])
                         .await;
-                    report.finding(
-                        true,
-                        &kind,
-                        validation.errors.len(),
-                        "Profile validation failed",
-                        "Review the assigned profile.",
-                    );
+                    for issue in validation.errors {
+                        let missing = issue
+                            .message
+                            .as_deref()
+                            .and_then(|m| m.strip_prefix("Required element '"))
+                            .and_then(|s| s.split_once("' is missing"))
+                            .map(|(field, _)| field)
+                            .filter(|field| {
+                                field
+                                    .bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                            });
+                        if let Some(field) = missing {
+                            let mut path = kind.clone();
+                            for part in issue.path.iter().filter_map(Value::as_str) {
+                                if part != kind
+                                    && part.starts_with(|c: char| c.is_ascii_alphabetic())
+                                    && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                                {
+                                    path.push('.');
+                                    path.push_str(part);
+                                }
+                            }
+                            path.push('.');
+                            path.push_str(field);
+                            report.finding(
+                                true,
+                                &path,
+                                1,
+                                "Required field is missing",
+                                "Review the assigned profile.",
+                            );
+                        } else {
+                            report.finding(
+                                true,
+                                &kind,
+                                1,
+                                "Profile validation failed",
+                                "Review the assigned profile.",
+                            );
+                        }
+                    }
                     for warning in validation.warnings {
                         report.finding(
                             warning.error_type == "FS1002",

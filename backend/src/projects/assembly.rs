@@ -13,6 +13,11 @@ const BLOCKS: &[(&str, &str, &str)] = &[
         "Inspect field coverage and R4 findings without exposing values.",
     ),
     (
+        "contract",
+        "Data contract",
+        "Select profiles with FHIRPath before mapping.",
+    ),
+    (
         "transform",
         "FML Transform",
         "Start with no FML. Pass the input through for a baseline.",
@@ -34,7 +39,7 @@ const BLOCKS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-fn build(path: &str, blocks: &[&str]) -> Option<(Value, String, Value)> {
+pub(super) fn build(path: &str, blocks: &[&str]) -> Option<(Value, String, Value)> {
     let mut graph = json!({"title":"Source repair","nodes":[],"edges":[]});
     let mut rows = vec![];
     let mut links = vec![];
@@ -45,14 +50,14 @@ fn build(path: &str, blocks: &[&str]) -> Option<(Value, String, Value)> {
         let rank = BLOCKS.iter().position(|b| b.0 == kind)?;
         if (i == 0 && rank != 0)
             || prev.is_some_and(|p| rank <= p)
-            || (kind == "output" && prev != Some(3))
-            || (kind == "server" && prev != Some(4))
+            || (kind == "output" && blocks[..i].last() != Some(&"validate"))
+            || (kind == "server" && blocks[..i].last() != Some(&"output"))
         {
             return None;
         }
         prev = Some(rank);
         let (_, label, detail) = BLOCKS[rank];
-        let mut data = json!({"kind":kind,"label":label,"folded":rank>=3});
+        let mut data = json!({"kind":kind,"label":label,"folded":rank>=4});
         let mut row = vec![kind, kind];
         if i == 0 {
             data["sourcePath"] = json!(path);
@@ -66,11 +71,16 @@ fn build(path: &str, blocks: &[&str]) -> Option<(Value, String, Value)> {
         }
         rows.push(row);
         settings[kind] = json!({});
-        let (x, y) = match rank {
-            0 => (0, 0),
-            1 => (266, 0),
-            2 => (532, 0),
-            _ => (266 * (5 - rank), 230),
+        let (x, y) = if !blocks.contains(&"contract") && kind == "transform" {
+            (532, 0)
+        } else {
+            match rank {
+                0 => (0, 0),
+                1 => (266, 0),
+                2 => (532, 0),
+                3 => (798, 0),
+                _ => (266 * (6 - rank), 230),
+            }
         };
         graph["nodes"]
             .as_array_mut()?
@@ -183,7 +193,7 @@ async fn build_empty_pipeline_without_importing_fml() {
         assert_eq!(row["revision"], i + 1);
         assert!(s.append_block("p", 1, 0, i as u8, kind).await.is_err());
     }
-    let settings: String = sqlx::query_scalar("SELECT settings FROM workflows WHERE revision=6")
+    let settings: String = sqlx::query_scalar("SELECT settings FROM workflows WHERE revision=7")
         .fetch_one(&s.db)
         .await
         .unwrap();
@@ -191,7 +201,7 @@ async fn build_empty_pipeline_without_importing_fml() {
     let body: Value = serde_json::from_str(env["body"].as_str().unwrap()).unwrap();
     assert_eq!(body["settings"]["transform"], json!({}));
     let receipt = s
-        .preview(json!({"project":"p","snapshot":1,"revision":6,"file":0,"paceMs":0}))
+        .preview(json!({"project":"p","snapshot":1,"revision":7,"file":0,"paceMs":0}))
         .await
         .unwrap();
     assert_eq!(receipt["state"], "passed");

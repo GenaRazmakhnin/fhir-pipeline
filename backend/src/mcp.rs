@@ -123,6 +123,9 @@ impl Studio {
         let mut tool_router = Self::tool_router();
         if !local {
             tool_router.remove_route("append_block");
+            tool_router.remove_route("list_ig_profiles");
+            tool_router.remove_route("inspect_profile_contract");
+            tool_router.remove_route("configure_profile_contract");
             tool_router.remove_route("freeze_mapping");
             tool_router.remove_route("send_to_octofhir");
         }
@@ -226,6 +229,10 @@ fn trace_route(trace: &str, action: &str) -> Result<String, String> {
     Ok(format!("/broadcasts/{trace}/{action}"))
 }
 type Reply = Result<String, String>;
+fn contract_reply(r: Result<Value, (StatusCode, axum::Json<Value>)>) -> Reply {
+    r.map(|v| v.to_string())
+        .map_err(|(_, axum::Json(v))| v["error"].as_str().unwrap_or(ERROR).to_owned())
+}
 const ERROR: &str = "Project request failed. Check the project, revision and snapshot.";
 async fn request(
     project: Option<&str>,
@@ -451,7 +458,36 @@ impl Studio {
         Ok(json!({"run":data["run"],"files":rows,"topFindings":findings,"truncated":truncated,"studioPath":format!("/?project={}&run={}",p.project,p.run)}).to_string())
     }
     #[tool(
-        description = "Local only. Append one block and publish its graph to Live. Begin with revision 0 in an empty project. Use the same completed snapshot and file index, and each returned revision. Order: directory, summary, transform (no FML), validate, output, server. Never sends resources."
+        description = "Local only. With no package, list bundled and operator-provided .tgz files in .pipeline-studio/igs. Pass package filename and optional resource_type and offset to browse canonical R4 profile URLs.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_ig_profiles(
+        &self,
+        Parameters(p): Parameters<projects::profiles::Catalog>,
+    ) -> Reply {
+        contract_reply(projects::profiles::catalog(p).await)
+    }
+    #[tool(
+        description = "Local only. Read contract policies, pinned package hashes, FHIRPath rules and field-lock status by project and revision. No input rows or package bytes.",
+        annotations(read_only_hint = true)
+    )]
+    async fn inspect_profile_contract(
+        &self,
+        Parameters(p): Parameters<projects::profiles::Inspect>,
+    ) -> Reply {
+        contract_reply(self.projects.inspect_contract(p).await)
+    }
+    #[tool(
+        description = "Local only. Preview replacement packages and rules on a verified snapshot file. revision=0 builds a starter draft in an empty project, otherwise use a draft with a contract. packages: local .tgz filenames or existing pinned hashes. Each rule needs id,label,type,profile (canonical URL),group (common/specific/fallback),expression (boolean FHIRPath, true for all) or condition (named predicate). Optional conditions [{name,expression}] replaces the shared predicate library, omit to preserve it. mode: unique/first/collect. strict controls unmatched resources. No patient literals. save defaults false. save=true stores a NEW editable revision even with findings, never freezes or sends. Configure after appending blocks."
+    )]
+    async fn configure_profile_contract(
+        &self,
+        Parameters(p): Parameters<projects::profiles::Configure>,
+    ) -> Reply {
+        contract_reply(self.projects.configure_contract(p).await)
+    }
+    #[tool(
+        description = "Local only. Append one block and publish its graph to Live. Begin with revision 0 in an empty project. Use the same completed snapshot and file index, and each returned revision. Order: directory, summary, contract (optional), transform (no FML), validate, output, server. Never sends resources."
     )]
     async fn append_block(&self, Parameters(p): Parameters<AppendBlock>) -> Reply {
         self.projects
@@ -535,7 +571,12 @@ mod tests {
         let remote = Studio::new(projects::test_studio(), false);
         assert!(!remote.tool_router.list_all().iter().any(|t| matches!(
             t.name.as_ref(),
-            "append_block" | "freeze_mapping" | "send_to_octofhir"
+            "append_block"
+                | "list_ig_profiles"
+                | "inspect_profile_contract"
+                | "configure_profile_contract"
+                | "freeze_mapping"
+                | "send_to_octofhir"
         )));
         let app = endpoint("test", projects::test_studio());
         for (token, origin, expected) in [
@@ -559,7 +600,7 @@ mod tests {
     #[test]
     fn live_tool_exposes_field_reasons() {
         let tools = Studio::tool_router().list_all();
-        assert_eq!(tools.len(), 15);
+        assert_eq!(tools.len(), 18);
         assert!(trace_route("../bad", "freeze").is_err());
         let live = tools
             .iter()

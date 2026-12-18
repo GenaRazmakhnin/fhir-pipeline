@@ -39,6 +39,46 @@ fn filled(v: &Value) -> bool {
     }
 }
 pub use assess::{assess, parse};
+pub(crate) use engine::package;
+pub(crate) use workflow::{branch, snapshot};
+pub(crate) async fn inspect_policy(
+    path: &str,
+    bytes: &[u8],
+    policy: &Value,
+    archives: &Value,
+) -> Result<Value> {
+    let mut data = parse(path, bytes)?;
+    let defs = policy::definitions(policy, &Value::Null, archives)?;
+    let mut profiles = HashSet::new();
+    for sd in defs.iter().filter(|d| {
+        d["resourceType"] == "StructureDefinition"
+            && d["kind"] == "resource"
+            && d["derivation"] == "constraint"
+    }) {
+        ensure!(profiles.insert((text(&sd["type"]), text(&sd["url"]))));
+    }
+    for rule in list(&policy["rules"]) {
+        ensure!(profiles.contains(&(text(&rule["type"]), text(&rule["profile"]))));
+    }
+    let mut report = assess::Report::default();
+    let routes = policy::check(
+        &mut data,
+        policy,
+        &defs,
+        None,
+        &mut report,
+        false,
+        &Default::default(),
+    )
+    .await?;
+    let rules:Vec<_>=list(&policy["rules"]).iter().map(|r|{
+      let id=text(&r["id"]);
+      json!({"id":id,"matched":report.matches.get(id).copied().unwrap_or(0),"assigned":routes.get(id).copied().unwrap_or(0)})
+    }).collect();
+    Ok(
+        json!({"rules":rules,"assignments":report.assignments,"errors":report.errors,"warnings":report.warnings,"findingsTruncated":report.findings.len()>50,"findings":report.findings.values().take(50).collect::<Vec<_>>() }),
+    )
+}
 
 #[cfg(test)]
 mod tests {

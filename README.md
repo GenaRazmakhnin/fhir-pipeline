@@ -58,9 +58,25 @@ For Streamable HTTP, set `PIPELINE_MCP_TOKEN` to a random secret with at least 3
 
 Use `create_project` or `list_projects` followed by `run_assessment`. Poll `get_findings` using the project ID and run ID. The returned Studio path opens the same report on a second screen. Use `list_assessments` and `compare_snapshots` to review changes. Use `list_versions` and `run_frozen` with a frozen revision, snapshot ID and zero-based file index from the findings. These tools require the API on the MCP host and work without live browser pairing. Pair a tab for interactive decision previews.
 
-To build an unmapped graph through local stdio MCP, start in an empty project with a completed assessment. Call `append_block` once per block using the same project, snapshot and file index. Start with revision 0 and use the returned revision on each subsequent call. The supported order is `directory → summary → transform → validate → output → server`. Each append saves a revision and publishes the graph to Live. Replay the last assembly entry in History to see the blocks appear again. The initial transform contains no FML. Use `run_live_mapping` without a draft for the baseline and then supply a new draft for comparison.
+[Install portable Agent Skills](skills/README.md) for Claude Code, Codex or another compatible client. The same three skills cover assessment, profile selection and FML replay.
 
-The local stdio MCP also exposes two confirmation-based tools without browser pairing. Use them only with explicit user approval. After a successful `run_live_mapping`, call `freeze_mapping` with the project, trace ID, snapshot, source revision, file index and `confirm: true`. Run the returned revision with `run_frozen`. For an approved sandbox create, pass the same project and trace, `result.execution` and `confirm: true` to `send_to_octofhir`. The HTTP MCP does not expose either write tool. The Live page follows analysis, mapping, freeze, execution and the sandbox receipt. If delivery is uncertain, check the matrix and sandbox before any retry.
+To build an unmapped graph through local stdio MCP, start in an empty project with a completed assessment. Call `append_block` once per block using the same project, snapshot and file index. Start with revision 0 and use the returned revision on each subsequent call. The supported order is `directory → summary → [contract] → transform → validate → output → server`. Configure the optional contract after assembly. Each append saves a revision and publishes the graph to Pipeline. Replay the last assembly entry in History to see the blocks appear again. The initial transform contains no FML. Use `run_live_mapping` without a draft for the baseline and then supply a new draft for comparison.
+
+**IG profiles over local stdio MCP.** Call `list_ig_profiles` with {} to discover bundled US Core and custom R4 packages in `.pipeline-studio/igs`. Supply package and resource_type to list canonical URLs. Use `inspect_profile_contract` with project and revision before changing a draft. Preview with `configure_profile_contract` using IDs from the completed assessment and the zero-based file index. For example, in an empty project with a lab file:
+
+```json
+{
+  "project": "PROJECT_ID", "snapshot": 10, "file": 3, "revision": 0,
+  "packages": ["hl7.fhir.us.core-6.1.0.tgz"],
+  "conditions": [{"name":"hemoglobin","expression":"code.coding.where(system='http://loinc.org' and code='718-7').exists()"}],
+  "rules": [{"id":"lab","type":"Observation","label":"Hemoglobin","group":"specific","condition":"hemoglobin","profile":"http://hl7.org/fhir/us/core/StructureDefinition/us-core-observation-lab"}],
+  "mode": "unique", "strict": true, "save": false
+}
+```
+
+Revision 0 creates a starter graph on save. For an existing draft select a branch with a contract directly after source or summary. The tool previews original file validation and rule counts separately. Rules can also use an inline expression. Sending conditions replaces the shared library, omitting it preserves the library. Always supply the full rules and packages lists, retaining existing pinned hashes where needed. Set save to true to store a new editable revision even with findings. This never freezes or delivers data.
+
+The local stdio MCP also exposes two confirmation-based tools without browser pairing. Use them only with explicit user approval. After a successful `run_live_mapping`, call `freeze_mapping` with the project, trace ID, snapshot, source revision, file index and `confirm: true`. Run the returned revision with `run_frozen`. For an approved sandbox create, pass the same project and trace, `result.execution` and `confirm: true` to `send_to_octofhir`. The HTTP MCP does not expose either write tool. The Pipeline view follows analysis, mapping, freeze, execution and the sandbox receipt. If delivery is uncertain, check the matrix and sandbox before any retry.
 
 ### Connections
 

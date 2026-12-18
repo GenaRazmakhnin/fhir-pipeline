@@ -146,8 +146,9 @@ pub struct Report {
     pub errors: usize,
     pub warnings: usize,
     pub assignments: usize,
+    pub matches: HashMap<String, usize>,
     affected: HashSet<String>,
-    findings: BTreeMap<(String, String, String), Value>,
+    pub(super) findings: BTreeMap<(String, String, String), Value>,
     groups: Vec<Value>,
     shapes: Vec<Value>,
 }

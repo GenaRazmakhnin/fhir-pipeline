@@ -83,9 +83,24 @@ export function McpSetup() {
             to the running server on macOS and Linux. Run from the repository
             root or set an absolute path.
           </p>
-          <Snippet text={config} />
+          <details>
+            <summary>Claude Code</summary>
+            <Snippet text={'claude mcp add --transport stdio fhir_studio -- "$PWD/backend/target/debug/fhir-pipeline-api" mcp'} />
+            <Snippet text="./scripts/install-studio-skills.sh --target claude" />
+          </details>
+          <details>
+            <summary>Codex</summary>
+            <Snippet text={config} />
+            <Snippet text="./scripts/install-studio-skills.sh --target codex" />
+          </details>
+          <details>
+            <summary>Other Agent Skills clients</summary>
+            <p>Choose your skills directory. All clients use the same three SKILL.md files.</p>
+            <Snippet text="./scripts/install-studio-skills.sh --dir .agents/skills" />
+          </details>
+          <p>Run installation commands from the repository root. The optional skills cover assessment, IG profiles and FML replay.</p>
           <p>
-            Preview a file with <b>run_live_mapping</b>. Open Live on the
+            Preview a file with <b>run_live_mapping</b>. Open Pipeline on the
             viewing computer to follow the steps, FML and field explanations. No
             pairing needed. The Rust API runs analysis, FHIRPath, FML and R4
             validation in the same process.
@@ -115,6 +130,10 @@ export function McpSetup() {
           </p>
         </section>
         <details>
+          <summary>IG profiles and FHIRPath routing · local MCP</summary>
+          <p>Use list_ig_profiles to find profiles, inspect_profile_contract to read the current rules and configure_profile_contract to preview changes. Set save to true to create an editable revision.</p>
+        </details>
+        <details>
           <summary>Pair a decision table</summary>
           <p>
             Connect an external client to one open decision table. The API check
@@ -122,10 +141,10 @@ export function McpSetup() {
           </p>
           <section>
             <h2>
-              <Terminal /> 1. Choose a client on the laptop
+              <Terminal /> 1. Choose a client
             </h2>
             <div className="ms-row">
-              {["Codex", "Guided demo"].map((name, i) => (
+              {["MCP client", "Guided demo"].map((name, i) => (
                 <button
                   key={name}
                   aria-pressed={demo === !!i}
@@ -138,11 +157,11 @@ export function McpSetup() {
             <p>
               {demo
                 ? "Run this from the project root with Node 24. Keep the terminal open. The script prints a one-time code and compares four policies after pairing."
-                : "Open the repository as a trusted Codex project. Run open_live in the fhir_studio MCP session to get a one-time code."}
+                : "Connect your client using the instructions above. Ask for a one-time pairing code."}
             </p>
             <Snippet
               key={String(demo)}
-              text={demo ? "node scripts/live-demo.mjs" : config}
+              text={demo ? "node scripts/live-demo.mjs" : "Call open_live on the Studio MCP server and show me the pairing code."}
             />
           </section>
           <section>
