@@ -217,7 +217,7 @@ export function Execution({
                     >
                       <small>
                         {String(i + 1).padStart(2, "0")} ·{" "}
-                        {s.title.includes("Codex") ? "AGENT" : "LOCAL"}
+                        {s.agent ? "AGENT" : "LOCAL"}
                       </small>
                       {s.title}
                     </button>

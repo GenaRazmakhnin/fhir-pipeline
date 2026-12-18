@@ -34,6 +34,10 @@ Choose **Auto-build**, select `person.json`, optionally load an R4 package and p
 - **Improve FML with Codex** shows a live step sequence. Draft acceptance requires successful validation and no decline in populated field counts relative to the first output when comparable. Counts are grouped by resource type and leaf path. They cannot detect semantic changes or match people across records.
 - **Freeze** pins the current mapping mode, FML, rules, masking and validation settings after successful validation. A different file can run against the same configuration. Editing and agent actions are disabled until Unfreeze. The lock lasts for this page session only. It does not deploy a worker or schedule jobs.
 
+### Live repair demo
+
+With the API running with `FHIR_AGENT=codex`, auto-build from the synthetic `person.json`. Open **FML Transform → Try broken FML**. This prepares a separate copy with the family name bound to birthDate. Review the outgoing metadata and click **Start iterations** to send the draft and diagnostic hints to Codex. The local validator should catch the invalid date. Inspect the proposed diff for a change to `p.dob`, verify the new validation result and check for unrelated edits before using the draft. The model response can vary. The on-canvas trace uses the free space in the starter layout. The bottom timeline is available in custom layouts.
+
 ## Manual workflow
 
 1. Click **Directory** and **Analyze source**. Inspect the whole folder or select a synthetic file. Directory summaries and completeness reports are computed on the server. File selection for mapping loads the actual document into browser memory.

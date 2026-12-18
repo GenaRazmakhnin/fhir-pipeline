@@ -27,6 +27,7 @@ type Step = {
   title: string;
   detail?: string;
   failed?: boolean;
+  agent?: boolean;
 };
 type Session = {
   job: Job;
@@ -101,11 +102,12 @@ export function useIterations() {
       title: string,
       detail?: string,
       failed = false,
+      agent = false,
     ) {
-      steps.push({ node, title, detail, index, failed });
+      steps.push({ node, title, detail, index, failed, agent });
       publish();
       // Keep short local operations visible on the canvas.
-      await new Promise((resolve) => setTimeout(resolve, 380));
+      await new Promise((resolve) => setTimeout(resolve, 850));
       if (!current()) throw new Error("Cancelled");
     }
     async function evaluate() {
@@ -166,7 +168,9 @@ export function useIterations() {
       await step(
         job.validation || job.id,
         valid ? "Validation passed" : "Validation failed",
-        checked + " checked · " + diagnostics.length + " issues",
+        valid
+          ? checked + " checked · " + diagnostics.length + " issues"
+          : diagnostics[0]?.path + " · " + diagnostics[0]?.message,
         !valid,
       );
     }
@@ -180,8 +184,14 @@ export function useIterations() {
       for (let n = 1; n <= 3; n++) {
         await step(
           job.id,
-          n === 1 ? "Draft FML with Codex" : "Revise FML with Codex",
-          "Attempt " + n + " of 3 · " + issues.length + " diagnostics",
+          issues.length ? "Repair FML with Codex" : "Draft FML with Codex",
+          "Attempt " +
+            n +
+            " of 3 · " +
+            issues.length +
+            (issues.length === 1 ? " diagnostic" : " diagnostics"),
+          false,
+          true,
         );
         const result = await request(
           "review",

@@ -159,8 +159,17 @@ function BlockCard({ data, id }: NodeProps<Block>) {
   const step = rt?.loop.session?.running
     ? rt.loop.session.steps.at(-1)
     : undefined;
+  const session = rt?.loop.session;
+  const attempt = session?.attempts.at(-1);
+  const preview = session?.job.validation === id ? attempt?.report : undefined;
+  const failedMap = session?.job.id === id && attempt?.failure;
   const bad =
-    r?.contractReport?.violations || r?.error || r?.report?.valid === false;
+    failedMap ||
+    (preview
+      ? !preview.valid
+      : r?.contractReport?.violations ||
+        r?.error ||
+        r?.report?.valid === false);
   const { kind, label, folded } = data;
   const reverse =
     folded && ["transform", "validate", "output", "server"].includes(kind);
@@ -175,7 +184,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
           ? " executing"
           : bad
             ? " rejected"
-            : r?.output !== undefined
+            : preview?.valid || r?.output !== undefined
               ? " finished"
               : "")
       }
@@ -239,9 +248,13 @@ function BlockCard({ data, id }: NodeProps<Block>) {
       >
         {running
           ? step?.title || "Running…"
-          : r?.error
-            ? "Needs review"
-            : r?.status || library[kind].detail}
+          : preview
+            ? preview.valid
+              ? "Draft passed"
+              : "Draft failed · " + preview.issues.length
+            : failedMap || r?.error
+              ? "Needs review"
+              : r?.status || library[kind].detail}
       </span>
       {kind !== "server" && (
         <Handle

@@ -496,3 +496,97 @@ header .export:hover {
 .result-stages .glyph svg {
   width: 17px;
 }
+.inspector:has(.loop) .inspect-body > :is(.fml-editor, .line, h3, .tabs, p) {
+  display: none;
+}
+.loop .diff {
+  position: relative;
+}
+.loop .diff span {
+  white-space: pre;
+}
+.repair-trace {
+  position: absolute;
+  pointer-events: none;
+  left: 0;
+  top: 151px;
+  width: 477px;
+  height: 208px;
+  border: 1px solid #68579d;
+  border-radius: 17px;
+  background: #232336;
+  box-shadow: 0 12px 32px #12112262;
+  padding: 17px 19px;
+  color: #e9e5ff;
+  animation: appear 0.35s both;
+}
+.trace-head,
+.trace-chain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.trace-head {
+  font-size: 16px;
+  font-weight: 650;
+}
+.trace-head small {
+  margin-left: auto;
+  color: #c5b8ef;
+  font-weight: 500;
+}
+.trace-chain {
+  margin: 16px 0;
+  color: #a193cb;
+}
+.trace-chain > div {
+  width: 126px;
+  flex: none;
+  border-radius: 10px;
+  border: 1px solid #5e5876;
+  background: #37344c;
+  padding: 9px 11px;
+  font-size: 13px;
+  color: #cec9e5;
+  animation: appear 0.4s both;
+}
+.trace-chain strong {
+  display: block;
+  margin-top: 5px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.trace-chain .err {
+  background: #462c3c;
+  color: #ffa9b8;
+  border-color: #98586d;
+}
+.trace-chain .ok {
+  background: #1c403d;
+  color: #84e9c1;
+  border-color: #388470;
+}
+.trace-chain .thinking,
+.trace-chain .agent {
+  background: #473578;
+  color: #e6dbff;
+  border-color: #ad91fe;
+}
+.trace-chain .thinking {
+  animation: pulsing 1.3s infinite;
+}
+.trace-note {
+  font: 14px monospace;
+  color: #ddd5fc;
+}
+.trace-code code {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 14px/1.55 monospace;
+  color: #ff9dad;
+}
+.trace-code code:last-child {
+  color: #83e5b7;
+}
