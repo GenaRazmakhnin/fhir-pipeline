@@ -116,4 +116,37 @@ test("server replay applies frozen FML, validates and omits the delivery step", 
   const broken = structuredClone(row);
   broken.person.dob = "2025-02-29";
   assert.equal((await replay(graph, settings, broken)).valid, false);
+
+  const { runBroadcast } = await import("../../scripts/broadcast.mjs");
+  const workflow = {
+    graph: {
+      ...graph,
+      nodes: graph.nodes.map((n, x) => ({ ...n, position: { x, y: 0 } })),
+    },
+    settings,
+  };
+  const args = {
+    project: "a".repeat(32), snapshot: 1, revision: 1, file: 0,
+    draft: {
+      map: propose(row),
+      decisions: [
+        { source: "$.person", target: "Patient", action: "change", needed: "", reason: "Convert the person record to R4 Patient." },
+      ],
+    },
+  };
+  const frames = [];
+  const broadcast = (loader) => runBroadcast(
+    args, workflow, "person.json", loader,
+    async (frame) => frames.push(structuredClone(frame)),
+  );
+  const preview = await broadcast(async () => row);
+  assert.equal(preview.state, "passed", preview.problem);
+  assert.equal(frames[0].state, "running");
+  assert.equal(frames.at(-1).after.errors, 0);
+  assert.equal(frames.at(-1).draft.map, args.draft.map);
+  assert.equal(frames.at(-1).steps.some(s => s.node === "server"), false);
+  assert.equal(JSON.stringify(frames).includes(row.person.family), false);
+  const stopped = await broadcast(async () => { throw Error("stale source"); });
+  assert.equal(stopped.state, "failed");
+  assert.equal(frames.at(-1).after, undefined);
 });

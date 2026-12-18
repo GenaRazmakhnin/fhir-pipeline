@@ -160,6 +160,15 @@ export function McpSetup() {
             over HTTP.
           </p>
         </section>
+        <section>
+          <h2>Project broadcasts</h2>
+          <p>
+            Open Live in a saved project on the viewing computer. Ask the
+            agent to run <b>run_live_mapping</b> with the snapshot, file index
+            and workflow revision. No pairing is needed for this preview.
+            History includes FML and explanations. Keep patient values out of both.
+          </p>
+        </section>
       </article>
     </div>
   );

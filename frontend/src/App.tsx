@@ -1,3 +1,4 @@
+import { useBroadcast } from "./Broadcast";
 import { Link, useLocation, useBlocker } from "react-router";
 import { EditorRoute, useEditorQuery } from "./EditorRoute";
 import { editorRoute, isSourceView } from "./routes";
@@ -821,6 +822,7 @@ function ProjectEditor({ id }: { id: string }) {
   );
 }
 export default function App() {
+  const live = useBroadcast();
   const { search } = useLocation();
   const query = new URLSearchParams(search);
   const current = editorRoute(search);
@@ -860,7 +862,9 @@ export default function App() {
           </ReactFlowProvider>
         </div>
       )}
+      {live}
       {!current &&
+        !live &&
         (query.has("settings") ? (
           <Connections />
         ) : query.has("mcp") ? (

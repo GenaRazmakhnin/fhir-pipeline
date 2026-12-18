@@ -87,7 +87,7 @@ export const library = {
 export type Kind = keyof typeof library;
 export const kinds = Object.keys(library) as Kind[];
 export type Block = Node<
-  { kind: Kind; label: string; folded?: boolean },
+  { kind: Kind; label: string; folded?: boolean; live?:string },
   "block"
 >;
 export type Pipeline = { title: string; nodes: Block[]; edges: Edge[] };
@@ -264,7 +264,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
           running ? "running" : bad ? "failed" : r?.status ? "done" : ""
         }
       >
-        {scanStatus ??
+        {data.live ?? scanStatus ??
           (running
             ? step?.title || "Running…"
             : preview

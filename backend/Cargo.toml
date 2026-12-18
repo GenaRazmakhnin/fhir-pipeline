@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 octofhir-fhirpath = { version = "=0.5.14", default-features = false, features = ["lsp-stdio"] }
 octofhir-fhirschema = { version = "=0.4.1", default-features = false }
 sha2 = "0.10"

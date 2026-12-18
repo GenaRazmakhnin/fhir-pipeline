@@ -80,6 +80,7 @@ async fn open(dir: PathBuf) -> io::Result<SqlitePool> {
         include_str!("../migrations/001.sql"),
         include_str!("../migrations/002.sql"),
         include_str!("../migrations/003.sql"),
+        include_str!("../migrations/004.sql"),
     ];
     if version > steps.len() as i64 {
         return Err(io::Error::other(
@@ -108,8 +109,15 @@ pub async fn router(source: Source) -> io::Result<Router> {
         workers: Arc::new(Semaphore::new(2)),
     }))
 }
+async fn storage(State(s): State<Studio>) -> Result {
+    let (projects,reports,versions,broadcasts):(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM projects), (SELECT count(*) FROM assessments), (SELECT count(*) FROM workflows), (SELECT count(*) FROM broadcasts)").fetch_one(&s.db).await.map_err(internal)?;
+    Ok(Json(
+        json!({"projects":projects,"reports":reports,"versions":versions,"broadcasts":broadcasts,"custom":std::env::var_os("PIPELINE_DATA_DIR").is_some()}),
+    ))
+}
 fn routes(state: Studio) -> Router {
     Router::new()
+        .route("/api/storage", get(storage))
         .route("/api/projects", get(list).post(create))
         .route("/api/projects/{id}/runs", get(history).post(start))
         .route("/api/projects/{id}/runs/{run}", get(report))
@@ -129,7 +137,8 @@ fn routes(state: Studio) -> Router {
             "/api/projects/{id}/executions",
             get(executions).post(replay),
         )
-        .with_state(state)
+        .with_state(state.clone())
+        .merge(crate::broadcast::router(state.db))
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

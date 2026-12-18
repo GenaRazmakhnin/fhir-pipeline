@@ -41,6 +41,7 @@ test("stdio advertises analysis and proposal tools without invoking an agent", a
       "propose_profile_override",
       "run_assessment",
       "run_frozen",
+      "run_live_mapping",
       "simulate_decisions",
       "suggest_profile_rules",
       "validate_contract",
@@ -54,6 +55,7 @@ test("stdio advertises analysis and proposal tools without invoking an agent", a
         "create_project",
         "run_assessment",
         "run_frozen",
+        "run_live_mapping",
       ]
     );
   } finally {

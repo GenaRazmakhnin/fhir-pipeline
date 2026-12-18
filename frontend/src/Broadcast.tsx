@@ -1,0 +1,421 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
+import { Background, ReactFlow, ViewportPortal } from "@xyflow/react";
+import { Radio, RotateCcw, MousePointer2, Braces, X } from "lucide-react";
+import { library, nodeTypes, type Block, type Pipeline } from "./blocks";
+import { StudioBar } from "./StudioBar";
+import { request } from "./inventory";
+import type { Decision } from "./audit";
+import "./broadcast.css";
+
+type Step = { node: string; title: string; detail: string; error: boolean };
+type RecordInfo = {
+  id: string;
+  path: string;
+  state: string;
+  updated: number;
+  revision: number;
+  snapshot: number;
+};
+type Frame = RecordInfo & {
+  project: string;
+  graph: Pipeline;
+  steps: Step[];
+  before?: { errors: number; checked: number };
+  after?: { errors: number; checked: number; assignments: number };
+  kept?: number | null;
+  coverage?: {
+    path: string;
+    before: number;
+    total: number;
+    after: number;
+    outTotal: number;
+  }[];
+  draft?: { map: string; decisions: Decision[] };
+};
+
+export function useBroadcast() {
+  const { search } = useLocation(),
+    navigate = useNavigate();
+  const q = new URLSearchParams(search);
+  const project = q.get("project"),
+    watch = q.has("watch") && !!project;
+  const [latest, set] = useState<Frame>(),
+    [online, connect] = useState(false);
+  const last = useRef("");
+  useEffect(() => {
+    set(undefined);
+    connect(false);
+    if (!project || !/^[a-f0-9]{32}$/.test(project)) return;
+    const events = new EventSource("/api/projects/" + project + "/broadcast");
+    events.onmessage = (e) => {
+      connect(true);
+      const data = JSON.parse(e.data) as Frame | null;
+      if (data?.project === project) set(data);
+    };
+    events.onerror = () => connect(false);
+    return () => events.close();
+  }, [project]);
+  const frame = latest?.project === project ? latest : undefined;
+  useEffect(() => {
+    if (!frame || last.current === frame.id) return;
+    last.current = frame.id;
+    if (
+      frame.state === "running" &&
+      q.has("editor") &&
+      !watch &&
+      !document.querySelector("dialog[open]") &&
+      !document.activeElement?.matches("input,textarea,[contenteditable=true]")
+    ) {
+      const target = new URLSearchParams({ project: frame.project, watch: "" });
+      if (q.has("run")) target.set("run", q.get("run")!);
+      navigate("?" + target);
+    }
+  }, [frame, search]);
+  return watch ? (
+    <Broadcast
+      key={project}
+      project={project}
+      latest={frame}
+      online={online}
+      trace={q.get("trace")}
+    />
+  ) : null;
+}
+
+function Broadcast({
+  project,
+  latest,
+  online,
+  trace,
+}: {
+  project: string;
+  latest?: Frame;
+  online: boolean;
+  trace: string | null;
+}) {
+  const [name, rename] = useState("Project"),
+    [history, list] = useState<RecordInfo[]>([]),
+    [archived, read] = useState<Frame>(),
+    [error, warn] = useState("");
+  const root = "projects/" + project + "/broadcasts";
+  const url = "?project=" + project + "&watch";
+  useEffect(() => {
+    request("projects")
+      .then((data) =>
+        rename(
+          data.projects.find((p: { id: string }) => p.id === project)?.name ??
+            "Unknown project"
+        )
+      )
+      .catch(() => warn("Cannot load project"));
+  }, [project]);
+  useEffect(() => {
+    let stop = false;
+    request(root)
+      .then((rows) => {
+        if (!stop) list(rows);
+      })
+      .catch(() => {
+        if (!stop) warn("Cannot load history");
+      });
+    return () => {
+      stop = true;
+    };
+  }, [root, latest?.id, latest?.state, online]);
+  useEffect(() => {
+    let stop = false;
+    warn("");
+    read(undefined);
+    if (trace)
+      request(root + "/" + encodeURIComponent(trace))
+        .then((data) => {
+          if (!stop) read(data);
+        })
+        .catch(() => {
+          if (!stop) warn("Run unavailable");
+        });
+    return () => {
+      stop = true;
+    };
+  }, [trace, root]);
+  const frame = trace ? archived : latest;
+  return (
+    <div className="studio cast">
+      <StudioBar project={{ id: project, name }} active="Live" />
+      <div className="cast-bar">
+        <span className={online ? "connected" : ""}>
+          <Radio size={15} />
+          {trace ? "History" : online ? "Live MCP" : "Connecting…"}
+        </span>
+        {frame && (
+          <>
+            <b>{frame.path}</b>
+            <small>
+              v{frame.revision} · Snapshot #{frame.snapshot}
+            </small>
+          </>
+        )}
+        {trace && <Link to={url}>Follow live</Link>}
+        <details>
+          <summary>History · {history.length}</summary>
+          <div>
+            {history
+              .filter((r) => r.state !== "running")
+              .map((r) => (
+                <Link
+                  key={r.id}
+                  to={url + "&trace=" + r.id}
+                  onClick={(e) =>
+                    e.currentTarget.closest("details")?.removeAttribute("open")
+                  }
+                >
+                  <b>{r.path}</b>
+                  <small>
+                    {new Date(r.updated).toLocaleString()} · v{r.revision} ·{" "}
+                    {r.state}
+                  </small>
+                </Link>
+              ))}
+            {!history.length && <p>No completed runs yet</p>}
+          </div>
+        </details>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {frame ? (
+        <Trace key={frame.id} frame={frame} />
+      ) : (
+        <div className="cast-empty">
+          {trace ? "Opening trace…" : "Waiting for an MCP run"}
+          <small>run_live_mapping · This screen follows automatically</small>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Trace({ frame: f }: { frame: Frame }) {
+  const [cursor, pick] = useState<number | null>(null),
+    [replay, play] = useState(false);
+  const code = useRef<HTMLDialogElement>(null);
+  const canvas = useRef<HTMLElement>(null);
+  const fit = useRef(() => {});
+  const selected = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => fit.current());
+    observer.observe(canvas.current!);
+    return () => observer.disconnect();
+  }, []);
+  const end = f.steps.length - 1,
+    index = cursor ?? end,
+    step = f.steps[index];
+  const running = f.state === "running",
+    active = running || replay;
+  useEffect(() => {
+    if (!replay) return;
+    const timer = setTimeout(() => {
+      if (index >= end) {
+        play(false);
+        pick(null);
+      } else pick(index + 1);
+    }, 1050);
+    return () => clearTimeout(timer);
+  }, [index, replay, end]);
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: "nearest" });
+  }, [index]);
+  const trail = f.steps.slice(0, index + 1).reverse();
+  const nodes: Block[] = f.graph.nodes.map((node) => {
+    const action = trail.find((s) => s.node === node.id);
+    const current = node.id === step.node;
+    return {
+      ...node,
+      type: "block",
+      width: 184,
+      height: 100,
+      measured: { width: 184, height: 100 },
+      data: {
+        ...node.data,
+        label: library[node.data.kind].title,
+        live:
+          action?.title ?? (node.data.kind === "server" ? "Delivery off" : "—"),
+      },
+      className: current
+        ? "cast-focus"
+        : action?.error
+        ? "cast-error"
+        : action
+        ? "cast-done"
+        : "cast-idle",
+    };
+  });
+  const focus = nodes.find((n) => n.id === step.node);
+  const showResult = index === end && !running;
+  const edges = f.graph.edges.map((e) => ({
+    ...e,
+    animated: e.target === step.node,
+    style: {
+      stroke: e.target === step.node ? "#a392ff" : "#606379",
+      strokeDasharray: e.targetHandle === "context" ? "5 5" : undefined,
+    },
+  }));
+  const jump = (n: number) => {
+    play(false);
+    pick(n);
+  };
+  return (
+    <>
+      <div className="workspace">
+        <div className="stage">
+          <main ref={canvas}>
+            <ReactFlow
+              id="mcp-live-graph"
+              onInit={(flow) => {
+                fit.current = () => {
+                  const width = canvas.current?.clientWidth;
+                  if (width) void flow.fitView({ padding: width < 600 ? 12 : 30, maxZoom: 1.1 });
+                };
+                fit.current();
+              }}
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              nodesDraggable={false}
+              nodesConnectable={false}
+              deleteKeyCode={null}
+              elementsSelectable={false}
+              fitView
+              fitViewOptions={{ padding: 30, maxZoom: 1.1 }}
+              minZoom={0.12}
+              onNodeClick={(_, node) => {
+                const i = f.steps.map((s) => s.node).lastIndexOf(node.id);
+                if (i >= 0) jump(i);
+              }}
+            >
+              <Background color="#38394d" gap={20} />
+              {active && focus && (
+                <ViewportPortal>
+                  <div
+                    className="cast-pointer"
+                    style={{
+                      transform:
+                        "translate(" +
+                        (focus.position.x + 140) +
+                        "px," +
+                        (focus.position.y + 73) +
+                        "px)",
+                    }}
+                  >
+                    <MousePointer2 size={25} fill="#7856df" />
+                    <b>{step.title.startsWith("MCP") ? "Agent" : step.title.includes("FML") ? "WASM" : "Studio"}</b>
+                  </div>
+                </ViewportPortal>
+              )}
+            </ReactFlow>
+          </main>
+        </div>
+        <section className="cast-trace">
+          <div>
+            <strong>
+              {replay
+                ? "Replay"
+                : running
+                ? "Running"
+                : f.state === "passed"
+                ? "Passed"
+                : f.state === "review"
+                ? "Needs review"
+                : f.state === "interrupted"
+                ? "Interrupted"
+                : "Stopped"}
+            </strong>
+            {running && cursor !== null ? (
+              <button onClick={() => pick(null)}>Follow</button>
+            ) : (
+              !running && (
+                <button
+                  onClick={() => {
+                    pick(0);
+                    play(true);
+                  }}
+                >
+                  <RotateCcw />
+                  Replay
+                </button>
+              )
+            )}
+          </div>
+          <ol>
+            {f.steps.map((s, i) => (
+              <li key={i}>
+                <button
+                  ref={i === index ? selected : null}
+                  aria-current={i === index ? "step" : undefined}
+                  className={s.error ? "problem" : ""}
+                  onClick={() => jump(i)}
+                >
+                  <small>{String(i + 1).padStart(2, "0")}</small>
+                  {s.title}
+                </button>
+              </li>
+            ))}
+          </ol>
+          <section aria-live="polite">
+            <b>{step.title}</b>
+            <p>{step.detail}</p>
+          </section>
+          {f.draft && (
+            <button
+              className="cast-code"
+              onClick={() => code.current?.showModal()}
+            >
+              <Braces />
+              FML & reasons
+            </button>
+          )}
+          {f.draft && (
+            <dialog ref={code}>
+              <button aria-label="Close" onClick={() => code.current?.close()}>
+                <X />
+              </button>
+              <h3>Mapping preview</h3>
+              {f.draft.decisions.map((d, i) => (
+                <div key={i}>
+                  <b>
+                    {d.source} → {d.target}
+                  </b>
+                  <p>{d.reason}</p>
+                </div>
+              ))}
+              <pre>{f.draft.map}</pre>
+            </dialog>
+          )}
+        </section>
+      </div>
+      <div className="cast-results">
+        <span>
+          Errors{" "}
+          <b>
+            {f.before?.errors ?? "—"} →{" "}
+            {showResult ? f.after?.errors ?? "—" : "…"}
+          </b>
+        </span>
+        {showResult &&
+          f.coverage?.map((c) => (
+            <span key={c.path}>
+              {c.path}{" "}
+              <b>
+                {c.before}/{c.total} → {c.after}/{c.outTotal}
+              </b>
+            </span>
+          ))}
+        {showResult && f.kept != null && (
+          <span>
+            Fields retained <b>{+f.kept.toFixed(2)}%</b>
+          </span>
+        )}
+        <small>Preview only · No delivery</small>
+      </div>
+    </>
+  );
+}

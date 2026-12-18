@@ -1,3 +1,4 @@
+import { broadcastTool } from "./broadcast.mjs";
 import { projectTools } from "./projects.mjs";
 import { liveTools } from "./live-tools.mjs";
 import { reviewKey } from "../frontend/src/reviewKey.ts";
@@ -273,6 +274,7 @@ export async function createServer({ get = api, directory = store } = {}) {
   );
   liveTools(tool);
   projectTools(tool);
+  broadcastTool(tool, decision);
   return server;
 }
 if (import.meta.main)

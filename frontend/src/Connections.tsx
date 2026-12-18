@@ -1,4 +1,4 @@
-import {Link} from "react-router";
+import { Link } from "react-router";
 import { StudioBar } from "./StudioBar";
 import { useState, useEffect } from "react";
 import { request } from "./inventory";
@@ -44,9 +44,19 @@ function Target({ target }: { target: Connection }) {
   );
 }
 export function Connections() {
+  const [storage, showStorage] = useState<{
+    projects: number;
+    reports: number;
+    versions: number;
+    broadcasts: number;
+    custom: boolean;
+  }>();
   const [list, update] = useState<Connection[]>(),
     [error, warn] = useState("");
   useEffect(() => {
+    request("storage")
+      .then(showStorage)
+      .catch(() => showStorage(undefined));
     request("destination")
       .then((r) => update(r.connections))
       .catch(() => warn("Cannot reach API"));
@@ -89,6 +99,30 @@ export function Connections() {
             Validation sends a resource to the selected server after
             confirmation. Aidbox writes are disabled unless the operator
             explicitly sets AIDBOX_ALLOW_WRITE=true.
+          </p>
+        </section>
+        <section>
+          <h2>Server storage · SQLite</h2>
+          <code>
+            {storage?.custom ? "$PIPELINE_DATA_DIR/" : "Repository root / "}
+            .pipeline-studio/studio.db
+          </code>
+          <p>
+            {storage
+              ? storage.projects +
+                " projects · " +
+                storage.reports +
+                " assessments · " +
+                storage.versions +
+                " versions · " +
+                storage.broadcasts +
+                " MCP runs"
+              : "Storage status unavailable"}
+          </p>
+          <p>
+            Reports, workflow versions, packages and live traces stay on the API
+            host. Source documents remain in the source folder. Keep names, FML
+            and agent notes free of patient values.
           </p>
         </section>
       </article>

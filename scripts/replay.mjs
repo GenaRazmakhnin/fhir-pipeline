@@ -10,7 +10,7 @@ import { parse } from "../frontend/src/localSources.ts";
 import init from "@octofhir/wasm-r4";
 import { readFile } from "node:fs/promises";
 
-export async function replay(graph, settings, input) {
+export async function replay(graph, settings, input, preview) {
   const config = await readFrozen(graph, settings);
   const nodes = new Map(graph.nodes.map((n) => [n.id, n]));
   const flow = graph.nodes.filter(
@@ -38,6 +38,7 @@ export async function replay(graph, settings, input) {
     if (seen.has(id)) throw Error("Cycle");
     seen.add(id);
     const state = config[id];
+    await preview?.enter(current, state, data);
     const contexts = graph.edges.filter(
       (e) => e.target === id && e.targetHandle === "context"
     );
@@ -68,8 +69,13 @@ export async function replay(graph, settings, input) {
       data = (await applyMask(data, state.mask)).output;
       validated = undefined;
     } else if (kind === "transform") {
-      if (!state.pass)
-        data = await transform(data, state.map, ig, mappingPolicy);
+      if (preview?.map || !state.pass)
+        data = await transform(
+          data,
+          preview?.map || state.map,
+          ig,
+          mappingPolicy
+        );
       validated = undefined;
     } else if (kind === "validate") {
       validated = await validateOutput(data, {
@@ -82,6 +88,7 @@ export async function replay(graph, settings, input) {
       data = validated.output;
     } else if (!["directory", "input", "summary", "output"].includes(kind))
       throw Error("Unsupported block");
+    await preview?.leave(current, data, validated);
     steps.push(kind);
     const edges = graph.edges.filter(
       (e) =>

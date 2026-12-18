@@ -1,6 +1,7 @@
 export const projectTabs = [
   "Overview",
   "Pipeline",
+  "Live",
   "Files",
   "Runs",
   "Versions",
@@ -10,7 +11,8 @@ export type ProjectTab = (typeof projectTabs)[number];
 export function reportTab(query: URLSearchParams) {
   return (
     projectTabs.find(
-      (t) => t !== "Pipeline" && t.toLowerCase() === query.get("tab")
+      (t) =>
+        t !== "Pipeline" && t !== "Live" && t.toLowerCase() === query.get("tab")
     ) ?? "Overview"
   );
 }
@@ -22,6 +24,7 @@ export function isSourceView(q: URLSearchParams) {
 export function editorRoute(search: string) {
   const q = new URLSearchParams(search);
   if (
+    q.has("watch") ||
     q.has("settings") ||
     q.has("mcp") ||
     !(isSourceView(q) || q.has("editor") || q.has("coverage"))
@@ -48,6 +51,7 @@ export function projectLink(
     )
       return "?" + editor;
     params.set("editor", "");
-  } else if (tab !== "Overview") params.set("tab", tab.toLowerCase());
+  } else if (tab === "Live") params.set("watch", "");
+  else if (tab !== "Overview") params.set("tab", tab.toLowerCase());
   return "?" + params;
 }
