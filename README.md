@@ -55,6 +55,8 @@ For Streamable HTTP, set `PIPELINE_MCP_TOKEN` to a random secret with at least 3
 
 Use `create_project` or `list_projects` followed by `run_assessment`. Poll `get_findings` using the project ID and run ID. The returned Studio path opens the same report on a second screen. Use `list_assessments` and `compare_snapshots` to review changes. Use `list_versions` and `run_frozen` with a frozen revision, snapshot ID and zero-based file index from the findings. These tools require the API on the MCP host and work without live browser pairing. Pair a tab for interactive decision previews.
 
+The local stdio MCP also exposes two write tools without browser pairing. Use them only with explicit user approval. After a successful `run_live_mapping`, call `freeze_mapping` with the project, trace ID, snapshot, source revision, file index and `confirm: true`. Run the returned revision with `run_frozen`. For an approved sandbox create, pass the same project and trace, `result.execution` and `confirm: true` to `send_to_octofhir`. The HTTP MCP does not expose either write tool. The Live page follows analysis, mapping, freeze, execution and the sandbox receipt. If delivery is uncertain, check the matrix and sandbox before any retry.
+
 ### Connections
 
 On the API host open [Manage FHIR servers](http://127.0.0.1:5173/?settings) and enter the operator key from `.pipeline-studio/settings.key`. Added connections are stored in SQLite. Use HTTPS for remote hosts. Localhost also accepts HTTP. Creation is opt-in and allows network clients to request writes. Validation sends the resource to the selected server. Metadata checks do not send resource data.

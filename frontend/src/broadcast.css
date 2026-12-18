@@ -319,3 +319,18 @@
     min-height: 0;
   }
 }
+.cast-progress {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 10px 22px;
+  font-size: 13px;
+  background: #e5f7f0;
+  color: #135e4a;
+}
+.cast-progress a {
+  margin-left: auto;
+  color: inherit;
+  font-weight: 650;
+}

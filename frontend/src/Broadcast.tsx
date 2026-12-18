@@ -172,6 +172,54 @@ function Broadcast({
     };
   }, [trace, root]);
   const frame = trace ? archived : latest;
+  const [scan, setScan] = useState<{
+    id: number;
+    done: number;
+    total: number;
+    status: string;
+    summary?: { errors: number; checked: number };
+  }>();
+  const [progress, setProgress] = useState<{
+    trace: string;
+    revision: number | null;
+    last?: { valid: boolean; errors: number };
+    sentExecution?: number;
+    resourcePath?: string;
+  }>();
+  const completed = frame?.draft && frame.state === "passed" ? frame.id : null;
+  useEffect(() => {
+    let active = true;
+    let timer: number;
+    async function update() {
+      try {
+        const [runs, status] = await Promise.all([
+          trace ? null : request("projects/" + project + "/runs"),
+          completed ? request(root + "/" + completed + "/freeze") : null,
+        ]);
+        if (active) {
+          setScan(runs?.runs?.[0]);
+          setProgress(status ? { ...status, trace: completed } : undefined);
+        }
+      } catch {
+        /* Retry on the next poll after reconnecting. */
+      }
+      if (active) timer = window.setTimeout(update, 1500);
+    }
+    update();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [project, root, completed, trace]);
+  const pending =
+    !trace &&
+    scan &&
+    (!frame || scan.id > frame.snapshot) &&
+    ["queued", "running", "complete"].includes(scan.status)
+      ? scan
+      : null;
+  const current =
+    progress?.trace === completed && !pending ? progress : undefined;
   return (
     <div className="studio cast">
       <StudioBar project={{ id: project, name }} active="Live" />
@@ -180,7 +228,7 @@ function Broadcast({
           <Radio size={15} />
           {trace ? "History" : online ? "Live MCP" : "Connecting…"}
         </span>
-        {frame && (
+        {frame && !pending && (
           <>
             <b>{frame.path}</b>
             <small>
@@ -189,7 +237,7 @@ function Broadcast({
           </>
         )}
         {trace && <Link to={url}>Follow live</Link>}
-        {frame?.matrix && frame.draft && (
+        {!pending && frame?.matrix && frame.draft && (
           <Link
             to={
               "?" +
@@ -228,8 +276,67 @@ function Broadcast({
           </div>
         </details>
       </div>
+      {current?.revision && (
+        <div className="cast-progress" role="status">
+          <b>✓ Frozen v{current.revision}</b>
+          {current.last ? (
+            <b>
+              {current.last.valid ? "✓ Passed" : "Stopped"} · Agent off ·{" "}
+              {current.last.errors ?? "—"} errors
+            </b>
+          ) : (
+            <span>Ready to run without agent</span>
+          )}
+          {current.resourcePath ? (
+            <a
+              target="_blank"
+              rel="noopener noreferrer"
+              href={
+                "http://" +
+                window.location.hostname +
+                ":18888" +
+                current.resourcePath
+              }
+            >
+              ✓ Created · Open in OctoFHIR ↗
+            </a>
+          ) : current.sentExecution ? (
+            <span>Awaiting OctoFHIR confirmation</span>
+          ) : null}
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
-      {frame ? (
+      {pending ? (
+        <div className="cast-empty" role="status">
+          <small>
+            Snapshot #{pending.id} · {name}
+          </small>
+          <strong>
+            {pending.status === "complete"
+              ? "Analysis complete"
+              : "Analyzing sources · R4 validation"}
+          </strong>
+          <progress
+            value={pending.done}
+            max={pending.total || 1}
+            style={{ width: "100%" }}
+          />
+          <span>
+            {pending.done} / {pending.total} files
+          </span>
+          {pending.summary && (
+            <span>
+              {pending.summary.checked.toLocaleString()} checked ·{" "}
+              {pending.summary.errors} errors
+            </span>
+          )}
+          {frame && (
+            <Link style={{ color: "#c6baff" }} to={url + "&trace=" + frame.id}>
+              View previous mapping
+            </Link>
+          )}
+        </div>
+      ) : frame ? (
         <Trace key={frame.id} frame={frame} />
       ) : (
         <div className="cast-empty">
@@ -479,7 +586,7 @@ function Trace({ frame: f }: { frame: Frame }) {
             Fields retained <b>{+f.kept.toFixed(2)}%</b>
           </span>
         )}
-        <small>Preview only · No delivery</small>
+        <small>Mapping preview · Source unchanged</small>
       </div>
     </>
   );

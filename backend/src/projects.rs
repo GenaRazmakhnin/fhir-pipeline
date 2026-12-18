@@ -451,9 +451,9 @@ async fn replay(
     let row=sqlx::query("SELECT p.root_hash,a.report,w.graph,w.settings FROM projects p JOIN assessments a ON a.project=p.id JOIN workflows w ON w.project=p.id WHERE p.id=? AND w.frozen=1 AND a.status='complete' AND a.id=? AND w.revision=?")
  .bind(&id).bind(args.snapshot).bind(args.revision).fetch_optional(&s.db).await.map_err(internal)?.ok_or_else(missing)?;
     let (path, content) = verified_file(root, &row, args.file).await?;
-    let (result, output) =
+    let (mut result, output) =
         execute_graph(row, path.clone(), content, native::Trace::default()).await?;
-    sqlx::query("INSERT INTO executions(project,revision,snapshot,path,result,output_hash) VALUES(?,?,?,?,?,?)")
+    let saved=sqlx::query("INSERT INTO executions(project,revision,snapshot,path,result,output_hash) VALUES(?,?,?,?,?,?)")
         .bind(id)
         .bind(args.revision)
         .bind(args.snapshot)
@@ -463,6 +463,7 @@ async fn replay(
         .execute(&s.db)
         .await
         .map_err(internal)?;
+    result["execution"] = json!(saved.last_insert_rowid());
     Ok(Json(result))
 }
 async fn executions(State(s): State<Studio>, Path(id): Path<String>) -> Result {
