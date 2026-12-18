@@ -227,6 +227,11 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
       ? "summary"
       : undefined
   );
+  const [loadedContract, readyContract] = useState(!workspace);
+  const [contractOpen, setContractOpen] = useState(
+    (profiles && (params.has("contract") || params.has("live"))) ||
+      params.has("contractType")
+  );
   const [contractFocus, focusContract] = useState(
     params.get("contractType") ?? undefined
   );
@@ -248,6 +253,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
     if (!workspace) return;
     if (workspace.frozen) rt.restore(workspace.settings);
     else rt.reset(workspace.settings);
+    readyContract(true);
     const summary = nodes.find((n) => n.data.kind === "summary");
     if (workspace.report && summary)
       rt.scan.loadReport(summary.id, workspace.report);
@@ -263,6 +269,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
       return;
     const target = branch.find((n) => n.data.kind === "contract");
     if (target) {
+      setContractOpen(true);
       focusContract(params.get("contractType") ?? undefined);
       edit(target.id);
     }
@@ -381,7 +388,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
       build(false);
       const name = rt.records.input?.name;
       if (name && params.get("review") === name) rt.mapFile("input", name);
-      else if (params.has("live")) {
+      else if (params.has("live") || params.has("contract")) {
         // Keep the paired designer mounted while the user explores the draft.
         const contract = nodes.find((n) => n.id === "contract");
         if (contract) void rt.run(contract);
@@ -845,12 +852,14 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
                     ),
                   }))
                 }
-                onNodeClick={(_, n) =>
-                  !building &&
+                onNodeClick={(_, n) => {
+                  if (building) return;
+                  if (!rt.loop.session?.running)
+                    setContractOpen(n.data.kind === "contract");
                   selectNode(
                     rt.loop.session?.running ? rt.loop.session.job.id : n.id
-                  )
-                }
+                  );
+                }}
                 onPaneClick={() => {
                   if (!rt.loop.session?.running) edit(undefined);
                 }}
@@ -886,7 +895,17 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
           <Inspector
             key={active.id}
             contractFocus={contractFocus}
-            focusContract={focusContract}
+            contractOpen={
+              loadedContract &&
+              contractOpen &&
+              !building &&
+              (!profiles || demoReady)
+            }
+            setContractOpen={setContractOpen}
+            focusContract={(type) => {
+              focusContract(type);
+              if (type) setContractOpen(true);
+            }}
             node={active}
             nodes={nodes}
             rt={rt}

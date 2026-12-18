@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { LockKeyhole, SlidersHorizontal, X } from "lucide-react";
-import { completeness, type Group } from "./completeness";
+import { useEffect, useMemo, useState } from "react";
+import { LockKeyhole } from "lucide-react";
+import { type Group } from "./completeness";
 import {
   changeRule,
   requiredGaps,
@@ -8,19 +8,17 @@ import {
   makeRule,
   type Rule,
   type ContractConfig,
-  type ContractReport,
   type Preset,
 } from "./contract";
 import "./contract.css";
 
 type Props = {
-  input: unknown;
-  snapshotGroups?: Group[];
+  disabled: boolean;
   initialType?: string;
-  onDismiss?: () => void;
+
   config?: ContractConfig;
   onChange: (c: ContractConfig) => void;
-  report?: ContractReport;
+
   policy?: import("./profileTypes").Policy;
   ig?: Uint8Array;
 };
@@ -70,17 +68,15 @@ async function readProfiles(ig: Uint8Array): Promise<Profile[]> {
     .filter((r) => r.required.length);
 }
 
-function Editor({
+export default function ContractEditor({
   groups,
   initialType,
-  snapshotGroups,
+  disabled,
   config,
   ig,
   policy,
   onChange,
-  close,
-}: Omit<Props, "input"> & { groups: Group[]; close: () => void }) {
-  const modal = useRef<HTMLDialogElement>(null);
+}: Props & { groups: Group[] }) {
   const [draft, setDraft] = useState(() =>
     groups.map(
       (g) =>
@@ -102,11 +98,6 @@ function Editor({
   const [options, setOptions] = useState<Profile[]>([]);
   const [error, setError] = useState(false);
   useEffect(() => {
-    const el = modal.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  useEffect(() => {
     if (!ig) return;
     let live = true;
     readProfiles(ig).then(
@@ -123,8 +114,11 @@ function Editor({
   }, [ig]);
   const group = groups[index],
     rule = draft[index];
-  const update = (next: Rule) =>
-    setDraft(draft.map((r, i) => (i === index ? next : r)));
+  const update = (next: Rule) => {
+    const changed = draft.map((r, i) => (i === index ? next : r));
+    setDraft(changed);
+    save(changed);
+  };
   const fields = new Map(group.fields.map((f) => [f.path, f.present]));
   const missing = rule.required.reduce(
     (n, path) => n + group.total - (fields.get(path) ?? 0),
@@ -159,8 +153,8 @@ function Editor({
     .sort()
     .filter((path) => path.toLowerCase().includes(query.trim().toLowerCase()));
   const presets: Preset[] = ["All fields", "100% filled", "Above 90%"];
-  function save() {
-    const rules = draft.map((r, i) => ({
+  function save(updated: Rule[]) {
+    const rules = updated.map((r, i) => ({
       ...r,
       known: [
         ...new Set([
@@ -178,24 +172,9 @@ function Editor({
         ),
       ],
     });
-    close();
   }
   return (
-    <dialog
-      ref={modal}
-      className="contract-modal"
-      aria-label="Data contract"
-      onCancel={close}
-      onKeyDown={(e) => e.stopPropagation()}
-    >
-      <div className="contract-line">
-        <h2>
-          Data contract · {snapshotGroups ? "Snapshot" : "Selected input"}
-        </h2>
-        <button aria-label="Close contract" onClick={close}>
-          <X size={18} />
-        </button>
-      </div>
+    <section className="contract-modal cb-fields" aria-label="Field selection">
       <div className="contract-grid">
         <nav>
           {groups.map((g, i) => (
@@ -224,6 +203,7 @@ function Editor({
               <label>
                 <input
                   type="checkbox"
+                  disabled={disabled}
                   checked={rule.enabled}
                   onChange={(e) =>
                     update({ ...rule, enabled: e.target.checked })
@@ -252,6 +232,7 @@ function Editor({
                   <button
                     className="minor"
                     key={p}
+                    disabled={disabled}
                     onClick={() => update(makeRule(group, p))}
                   >
                     {p}
@@ -291,6 +272,7 @@ function Editor({
                       onClick={() =>
                         update(changeRule(rule, query.trim(), "required", true))
                       }
+                      disabled={disabled}
                     >
                       Require this path
                     </button>
@@ -313,6 +295,7 @@ function Editor({
                     onClick={() =>
                       update(makeRule(group, "IG required", profile.required))
                     }
+                    disabled={disabled}
                   >
                     Replace selection with minimums
                   </button>
@@ -331,12 +314,6 @@ function Editor({
                 </div>
               )}
               {error && <p>Could not read profile rules from the IG.</p>}
-              <p>
-                Presets replace this type’s selection. Required paths must
-                contain a value per record.{" "}
-                {choices.length > 0 &&
-                  "IG rules cover unconditional minimums only. Validate slices and choices separately."}
-              </p>
               <div className="contract-totals">
                 <span>{rule.pass.length} passing</span>
                 <span>{rule.required.length} required</span>
@@ -389,7 +366,8 @@ function Editor({
                                 aria-label={field + " " + path}
                                 checked={rule[field].includes(path)}
                                 disabled={
-                                  field === "pass" && fixed(group.type, path)
+                                  disabled ||
+                                  (field === "pass" && fixed(group.type, path))
                                 }
                                 onChange={(e) =>
                                   update(
@@ -417,92 +395,11 @@ function Editor({
       </div>
       <div className="contract-line">
         <span>
-          After locking, unexpected fields are excluded and reported. Resource
-          types and Bundle entry metadata are preserved.
+          {config
+            ? "New fields are excluded and reported. Required fields must be filled in every record."
+            : "All fields pass until you choose a preset or change a field."}
         </span>
-        <button className="minor" onClick={close}>
-          Cancel
-        </button>
-        <button
-          className="primary"
-          disabled={!draft.some((r) => r.enabled)}
-          onClick={save}
-        >
-          Lock contract
-        </button>
       </div>
-    </dialog>
-  );
-}
-export default function ContractEditor(props: Props) {
-  const { input, report, config } = props;
-  const [open, setOpen] = useState(!!props.initialType);
-  useEffect(() => {
-    if (props.initialType) setOpen(true);
-  }, [props.initialType]);
-  const groups = useMemo(
-    () => props.snapshotGroups ?? completeness(input, false),
-    [input, props.snapshotGroups]
-  );
-  return (
-    <div className="contract-panel">
-      {props.snapshotGroups && (
-        <p>
-          Based on all analyzed files. Select a file to test routing and run
-          validation.
-        </p>
-      )}
-      <h3>
-        <SlidersHorizontal size={15} />{" "}
-        {config ? "Contract locked" : "All fields pass"}
-      </h3>
-      <p>
-        {groups.length
-          ? config
-            ? config.rules.filter((r) => r.enabled).length +
-              " types enabled · " +
-              config.rules
-                .filter((r) => r.enabled)
-                .reduce((sum, r) => sum + r.required.length, 0) +
-              " required paths"
-            : "Choose which fields to keep and which must be present. Only aggregate coverage is shown."
-          : "Run the source to inspect available fields."}
-      </p>
-      <button
-        className="primary"
-        disabled={!groups.length}
-        onClick={() => setOpen(true)}
-      >
-        {config ? "Edit contract" : "Select fields"}
-      </button>
-      {open && groups.length > 0 && (
-        <Editor
-          {...props}
-          groups={groups}
-          close={() => {
-            setOpen(false);
-            props.onDismiss?.();
-          }}
-        />
-      )}
-      {report && (
-        <>
-          <h3>Last run</h3>
-          <p>
-            {report.violations} violations · {report.warnings} warnings ·{" "}
-            {report.excluded} exclusions
-          </p>
-          {report.details.map((d) => (
-            <p key={JSON.stringify([d.type, d.path, d.reason])}>
-              <code>
-                {d.type}.{d.path}
-              </code>
-              <br />
-              {d.reason} × {d.count.toLocaleString()}
-            </p>
-          ))}
-        </>
-      )}
-    </div>
+    </section>
   );
 }

@@ -1,13 +1,13 @@
 import { ErrorMatrix } from "./ErrorMatrix";
 import type { Connection } from "./Connections";
-import { DependencyPicker, ProfileSummary } from "./ProfileSummary";
+import { ProfileSummary } from "./ProfileSummary";
 import { ProfileEditor } from "./ProfileEditor";
 import { ProfileReport } from "./ProfileReport";
 import { activePolicy } from "./profilePolicy";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { Comparison } from "./Diagnostics";
 import { snapshotContractGroups } from "./contract";
-import ContractEditor from "./ContractEditor";
+
 import MaskEditor from "./MaskEditor";
 import ConformanceReport from "./ConformanceReport";
 import { CoverageButton } from "./Heatmap";
@@ -505,6 +505,8 @@ function RunSummary({ rt, node, go }: Props) {
 export function Inspector(
   props: Props & {
     contractFocus?: string;
+    contractOpen: boolean;
+    setContractOpen: (open: boolean) => void;
     focusContract: (type?: string) => void;
     rename: (name: string) => void;
     remove: () => void;
@@ -567,6 +569,37 @@ export function Inspector(
     server: "Prepare delivery",
     ig: "",
   };
+  if (kind === "contract" && props.contractOpen && !rt.busy) {
+    const source = rt
+      .ancestors(id)
+      .find((n) => n.data.kind === "directory" || n.data.kind === "input");
+    return (
+      <ProfileEditor
+        input={input}
+        groups={snapshotGroups}
+        source={
+          source && (source.data.sourcePath ?? rt.records[source.id]?.name)
+        }
+        policy={r.policy}
+        fields={r.contract}
+        initialType={props.contractFocus}
+        linked={pkg?.bytes}
+        declare={r.declare}
+        disabled={rt.frozen}
+        close={() => {
+          props.focusContract(undefined);
+          props.setContractOpen(false);
+        }}
+        onChange={(policy, contract, declare) =>
+          rt.patch(id, {
+            policy,
+            declare,
+            ...(contract !== r.contract ? { contract } : {}),
+          })
+        }
+      />
+    );
+  }
   return (
     <div className="inspector">
       <div className="inspect-head">
@@ -701,29 +734,33 @@ export function Inspector(
           ))}
         {kind === "contract" && (
           <>
-            <ProfileEditor
-              input={input}
-              policy={r.policy}
-              linked={pkg?.bytes}
-              disabled={rt.frozen || !!rt.busy}
-              onChange={(policy) => rt.patch(id, { policy })}
-            />
-            {!!r.policy?.packages.length && !rt.frozen && !rt.busy && (
-              <DependencyPicker
-                policy={r.policy}
-                save={(policy) => rt.patch(id, { policy })}
-              />
-            )}
-            {activePolicy(r.policy) && (
-              <label className="declare-policy">
-                <input
-                  type="checkbox"
-                  checked={!!r.declare}
-                  disabled={rt.frozen || !!rt.busy}
-                  onChange={(e) => rt.patch(id, { declare: e.target.checked })}
-                />{" "}
-                Add verified profiles to output meta.profile and revalidate
-              </label>
+            <div className="pe-entry">
+              <h3>{r.contract ? "Fields locked" : "All fields pass"}</h3>
+              <small>
+                {r.policy?.rules.filter((rule) => rule.enabled).length || "No"}{" "}
+                active profile rules · Base R4
+              </small>
+              <button
+                className="minor"
+                disabled={!!rt.busy}
+                onClick={() => props.setContractOpen(true)}
+              >
+                {rt.frozen ? "View contract" : "Edit contract"}
+              </button>
+            </div>
+            {r.contractReport && (
+              <details>
+                <summary>
+                  {r.contractReport.violations} violations ·{" "}
+                  {r.contractReport.warnings} warnings ·{" "}
+                  {r.contractReport.excluded} excluded
+                </summary>
+                {r.contractReport.details.map((d, i) => (
+                  <p key={i}>
+                    {d.type}.{d.path} · {d.reason} × {d.count}
+                  </p>
+                ))}
+              </details>
             )}
             {r.profiles && (
               <>
@@ -733,7 +770,7 @@ export function Inspector(
             )}
           </>
         )}
-        {(kind === "contract" || kind === "mask") &&
+        {kind === "mask" &&
           (input === undefined && !snapshotGroups?.length && !rt.frozen ? (
             <p>Choose a file and run the preceding blocks first.</p>
           ) : rt.frozen ? (
@@ -749,18 +786,6 @@ export function Inspector(
                 {JSON.stringify(r.contract ?? r.mask ?? "Off", null, 2)}
               </pre>
             </>
-          ) : kind === "contract" ? (
-            <ContractEditor
-              input={input}
-              snapshotGroups={snapshotGroups}
-              initialType={props.contractFocus}
-              onDismiss={() => props.focusContract(undefined)}
-              config={r.contract}
-              onChange={(contract) => rt.patch(id, { contract })}
-              report={r.contractReport}
-              ig={pkg?.bytes}
-              policy={r.policy}
-            />
           ) : (
             <MaskEditor
               input={input}

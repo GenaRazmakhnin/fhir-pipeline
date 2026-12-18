@@ -1,3 +1,8 @@
+import { ContractBoard } from "./ContractBoard";
+import ContractEditor from "./ContractEditor";
+import { DependencyPicker } from "./ProfileSummary";
+import { completeness, type Group } from "./completeness";
+import type { ContractConfig } from "./contract";
 import { useEditorQuery } from "./EditorRoute";
 import { RouteMap } from "./RouteMap";
 import { PathEditor } from "./PathEditor";
@@ -40,7 +45,17 @@ import { LiveDecisions } from "./LiveDecisions";
 type Props = {
   input?: unknown;
   policy?: Policy;
-  onChange: (p: Policy) => void;
+  onChange: (
+    p: Policy,
+    fields: ContractConfig | undefined,
+    declare: boolean
+  ) => void;
+  fields?: ContractConfig;
+  source?: string;
+  initialType?: string;
+  groups?: Group[];
+  declare?: boolean;
+  close: () => void;
   disabled: boolean;
   linked?: Uint8Array;
 };
@@ -85,10 +100,7 @@ const manifest = z.object({
       profile: text,
       enabled: z.boolean(),
       label: text,
-      expression: z
-        .string()
-        .trim()
-        .transform((v) => v || "true"),
+      expression: z.string().trim(),
       group: z.enum(["common", "specific", "fallback"]),
     })
   ),
@@ -579,20 +591,33 @@ function ProfileDetails({
   );
 }
 
-function Designer({
+export function ProfileEditor({
   input,
   policy,
   onChange,
   linked,
   disabled,
   close,
-}: Props & { close: () => void }) {
-  const modal = useRef<HTMLDialogElement>(null),
-    picker = useRef<HTMLInputElement>(null),
+  fields,
+  initialType,
+  groups: sourceGroups,
+  source,
+  declare,
+}: Props) {
+  const groups = useMemo(
+    () => sourceGroups ?? completeness(input, false),
+    [input, sourceGroups]
+  );
+  const [fieldDraft, setFields] = useState(fields);
+  const [fieldType, pickType] = useState(initialType);
+  const [declareProfiles, setDeclare] = useState(!!declare);
+  const q = useEditorQuery();
+  const [live, showLive] = useState(q.has("live"));
+  const picker = useRef<HTMLInputElement>(null),
     importer = useRef<HTMLInputElement>(null);
   const [table, showTable] = useState(false);
   const [draft, set] = useState(policy ?? blank),
-    [tab, go] = useState(policy?.rules.length ? 2 : 0),
+    [tab, go] = useState(initialType && groups.length ? 6 : 5),
     [busy, loading] = useState(""),
     [error, warn] = useState(""),
     [type, filter] = useState(""),
@@ -600,11 +625,6 @@ function Designer({
     [active, edit] = useState(""),
     [derive, choose] = useState(""),
     [result, preview] = useState<ProfileResult>();
-  useEffect(() => {
-    const el = modal.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
   function update(next: Partial<Policy>) {
     set({ ...draft, ...next });
     liveWarn(false);
@@ -681,8 +701,12 @@ function Designer({
         (r) => !profiles.some((p) => p.url === r.profile && p.type === r.type)
       )
     ? "Some rules reference missing profiles. Restore the packages or remove these rules."
-    : draft.rules.some((r) => !r.expression.trim() || !r.label.trim())
-    ? "Complete every rule name and expression."
+    : fieldDraft && !fieldDraft.rules.some((r) => r.enabled)
+    ? "Include at least one resource type in Fields."
+    : draft.rules.some((r) => r.enabled && !r.expression.trim())
+    ? "Enter a FHIRPath condition for each active profile or skip it."
+    : draft.rules.some((r) => !r.label.trim())
+    ? "Give each rule a name in Advanced rules."
     : "";
   async function attach(items: (File | Uint8Array)[]) {
     loading("Reading packages…");
@@ -750,7 +774,7 @@ function Designer({
   }, [input]);
   useEffect(() => {
     if (
-      (tab !== 2 && tab !== 4) ||
+      (tab !== 2 && tab !== 4 && tab !== 5) ||
       input == null ||
       !auto ||
       !draft.rules.length ||
@@ -775,13 +799,7 @@ function Designer({
       clearTimeout(timer);
     };
   }, [tab, input, auto, draft, issue, result, busy]);
-  const tabs = [
-    "Packages",
-    "Profiles",
-    "Decisions",
-    "Simulation",
-    "Conditions",
-  ];
+  const tabs = ["Guides", "Profiles", "Decisions", "Simulation", "Conditions"];
 
   const locked = !!busy || disabled;
   const quick = !locked && presets.length > 0 && (
@@ -794,102 +812,154 @@ function Designer({
     </button>
   );
   return (
-    <dialog
-      className="pe-modal"
-      ref={modal}
-      aria-label="Profile rules"
-      onCancel={close}
+    <section
+      className={"pe-modal cb-screen" + (tab === 5 ? " cb-dark" : "")}
+      aria-label="Data contract"
       onKeyDown={(e) => e.stopPropagation()}
     >
-      <div className="pe-bar">
-        <div className="pe-grow">
-          <div className="pe-label">Data contract / R4</div>
-          <h2>Profile rules</h2>
+      <div className="cb-top">
+        <div className="cb-title">
+          <h2>Data contract</h2>
+          <small>
+            {source || (sourceGroups ? "Source snapshot" : "FHIR R4")}
+          </small>
         </div>
+        <nav aria-label="Contract views">
+          <button aria-pressed={tab === 5} onClick={() => go(5)}>
+            Profiles
+          </button>
+          <button
+            aria-pressed={tab === 6}
+            disabled={!groups.length}
+            onClick={() => go(6)}
+          >
+            Fields
+          </button>
+          <button aria-pressed={tab === 3} onClick={() => go(3)}>
+            Results {result ? "· " + (result.valid ? "Passed" : "Review") : ""}
+          </button>
+          <select
+            aria-label="More contract tools"
+            value={[0, 1, 2, 4].includes(tab) ? tab : ""}
+            onChange={(e) => {
+              if (e.target.value === "live") showLive(!live);
+              else go(Number(e.target.value));
+            }}
+          >
+            <option value="" disabled>
+              More
+            </option>
+            {[0, 1, 2, 4].map((i) => (
+              <option key={i} value={i}>
+                {i === 1
+                  ? "Profile catalog"
+                  : i === 2
+                  ? "Advanced rules"
+                  : tabs[i]}
+              </option>
+            ))}
+            <option value="live">{live ? "Hide" : "Show"} Live MCP</option>
+          </select>
+        </nav>
         <button
-          className="minor"
-          disabled={!!busy || !!issue}
-          onClick={() => download(resolveConditions(draft))}
+          title="Back to pipeline"
+          aria-label="Close contract"
+          onClick={close}
         >
-          <Download />
-          Export rules
-        </button>
-        <button
-          className="minor"
-          disabled={locked}
-          onClick={() => importer.current?.click()}
-        >
-          <Upload />
-          Import rules
-        </button>
-        <input
-          type="file"
-          hidden
-          ref={importer}
-          accept=".json"
-          aria-label="Import policy JSON"
-          onChange={async (e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file) return;
-            loading("Reading rules…");
-            try {
-              update(restore(await file.text(), draft.packages));
-              edit("");
-              choose("");
-              filter("");
-              search("");
-              go(2);
-            } catch {
-              warn(
-                "Check the policy JSON and attach all matching IG packages first. Package hashes must match."
-              );
-            } finally {
-              loading("");
-            }
-          }}
-        />
-        <button aria-label="Close profile editor" onClick={close}>
           <X />
         </button>
       </div>
-      <div className="pe-nav">
-        {tabs.map((label, i) => {
-          const Icon = [
-            PackageOpen,
-            BookOpen,
-            GitBranch,
-            ClipboardCheck,
-            BookOpen,
-          ][i];
-          return (
-            <button key={label} aria-pressed={tab === i} onClick={() => go(i)}>
-              <Icon />
-              {label}
-              {i !== 3 && (
-                <span>
-                  {
-                    [
-                      draft.packages.length,
-                      profiles.length,
-                      draft.rules.length,
-                      0,
-                      conditions.length,
-                    ][i]
-                  }
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      <LiveDecisions
-        policy={draft}
-        input={input}
-        onChange={update}
-        disabled={locked}
+      <input
+        type="file"
+        hidden
+        ref={importer}
+        accept=".json"
+        aria-label="Import policy JSON"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          loading("Reading rules…");
+          try {
+            update(restore(await file.text(), draft.packages));
+            edit("");
+            choose("");
+            filter("");
+            search("");
+            go(2);
+          } catch {
+            warn(
+              "Check the policy JSON and attach all matching IG packages first. Package hashes must match."
+            );
+          } finally {
+            loading("");
+          }
+        }}
       />
-      <div className="pe-page" key={tab}>
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        multiple
+        aria-label="IG packages"
+        accept=".tgz,.gz"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          if (files.length) void attach(files);
+        }}
+      />
+      {live && (
+        <LiveDecisions
+          policy={draft}
+          input={input}
+          onChange={update}
+          disabled={locked}
+        />
+      )}
+      {tab === 6 && groups.length > 0 && (
+        <ContractEditor
+          key={fieldType}
+          groups={groups}
+          initialType={fieldType}
+          disabled={locked}
+          config={fieldDraft}
+          ig={linked}
+          policy={draft}
+          onChange={setFields}
+        />
+      )}
+      <div className="pe-page" hidden={tab === 6} key={tab}>
+        {tab === 5 && (
+          <ContractBoard
+            groups={groups}
+            policy={draft}
+            profiles={profiles}
+            suggestions={suggestions}
+            result={result}
+            locked={locked}
+            linked={!!linked && !draft.packages.some((p) => p.bytes === linked)}
+            attach={() => picker.current?.click()}
+            useLinked={() => linked && attach([linked])}
+            update={update}
+            advanced={() => go(0)}
+            simulate={() => go(3)}
+            fields={(type) => {
+              pickType(type);
+              go(6);
+            }}
+            add={(p) => {
+              const r = ruleFor(p);
+              if (
+                !suggestions.some((s) => s.profile === p.url) &&
+                draft.rules.some((x) => x.type === p.type && x.enabled)
+              )
+                r.expression = "";
+              update({ rules: [...draft.rules, r] });
+            }}
+          />
+        )}
+
         <fieldset
           disabled={locked && tab !== 1}
           style={{ border: 0, minWidth: 0, padding: 0, margin: 0 }}
@@ -917,20 +987,28 @@ function Designer({
                     <Upload />
                     Add packages
                   </button>
-                  <input
-                    ref={picker}
-                    type="file"
-                    hidden
-                    multiple
-                    aria-label="IG packages"
-                    accept=".tgz,.gz"
-                    onChange={(e) => {
-                      const files = Array.from(e.target.files ?? []);
-                      e.target.value = "";
-                      if (files.length) void attach(files);
-                    }}
-                  />
                 </div>
+              </div>
+              <div className="pe-row pe-card">
+                <button
+                  className="minor"
+                  disabled={!!busy || !!issue}
+                  onClick={() => download(resolveConditions(draft))}
+                >
+                  <Download />
+                  Export rules
+                </button>
+                <button
+                  className="minor"
+                  disabled={locked}
+                  onClick={() => importer.current?.click()}
+                >
+                  <Upload />
+                  Import rules
+                </button>
+                {draft.packages.length > 0 && (
+                  <DependencyPicker policy={draft} save={update} />
+                )}
               </div>
               {!draft.packages.length && (
                 <div className="pe-empty">
@@ -1576,80 +1654,59 @@ function Designer({
           {error || issue}
         </div>
       )}
-      <div className="pe-bar">
-        <span className="pe-grow pe-muted" role="status">
+      <div className="pe-bar cb-footer">
+        <span className="pe-grow" role="status">
+          {fieldDraft !== fields && !disabled && "Fields changed · "}
           {busy ||
             (disabled
               ? "Read only"
               : input == null
-              ? "Run the source to enable simulation."
-              : "Simulation uses the current input. Only aggregate results are shown.")}
+              ? "Select a file to test rules"
+              : liveError
+              ? "Check rule syntax or IG dependencies"
+              : result
+              ? result.checked.toLocaleString() +
+                " checked · " +
+                result.assignments.toLocaleString() +
+                " assignments · " +
+                result.conflicts +
+                (result.conflicts === 1 ? " conflict" : " conflicts")
+              : fieldDraft
+              ? "Field selection locked on save"
+              : "Base FHIR R4 always runs")}
         </span>
+        {draft.rules.some((r) => r.enabled) && (
+          <label>
+            <input
+              type="checkbox"
+              checked={declareProfiles}
+              disabled={locked}
+              onChange={(e) => setDeclare(e.target.checked)}
+            />{" "}
+            Write meta.profile
+          </label>
+        )}
         <button
           className="minor"
           disabled={!!busy || !!issue || input == null}
           onClick={simulate}
         >
           <Play />
-          Simulate
+          Test rules
         </button>
         {!disabled && (
           <button
             className="primary"
             disabled={!!busy || !!issue}
             onClick={() => {
-              onChange(resolveConditions(draft));
+              onChange(resolveConditions(draft), fieldDraft, declareProfiles);
               close();
             }}
           >
-            Save profile rules
+            Save contract
           </button>
         )}
       </div>
-    </dialog>
-  );
-}
-export function ProfileEditor(props: Props) {
-  const [open, show] = useState(false);
-  const { policy, disabled } = props;
-  const opened = useRef(false);
-  const q = useEditorQuery();
-  useEffect(() => {
-    if (
-      !opened.current &&
-      !disabled &&
-      q.has("profiles") &&
-      q.has("live") &&
-      policy &&
-      props.input != null
-    ) {
-      opened.current = true;
-      show(true);
-    }
-  }, [policy, props.input, disabled]);
-  return (
-    <div className="pe-entry">
-      <h3>
-        <GitBranch size={16} />
-        Profile rules
-      </h3>
-      <small>
-        {policy
-          ? policy.packages.length +
-            " packages · " +
-            policy.rules.filter((r) => r.enabled).length +
-            " enabled rules · " +
-            policy.mode
-          : "Attach implementation guides and assign profiles by condition. Base R4 always runs."}
-      </small>
-      <button className="minor" onClick={() => show(true)}>
-        {disabled
-          ? "View profile rules"
-          : policy
-          ? "Edit profile rules"
-          : "Configure profiles"}
-      </button>
-      {open && <Designer {...props} close={() => show(false)} />}
-    </div>
+    </section>
   );
 }
