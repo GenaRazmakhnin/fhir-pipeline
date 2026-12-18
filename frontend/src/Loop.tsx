@@ -1,3 +1,4 @@
+import { repairGoal } from "./demo";
 import { Comparison } from "./Diagnostics";
 import type { Exchange } from "./audit";
 import { CoverageButton } from "./Heatmap";
@@ -356,7 +357,9 @@ export function History({ rt, id }: { rt: Runtime; id: string }) {
 export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
   const { loop } = rt;
   const session = loop.session?.job.id === job.id ? loop.session : undefined;
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(
+    session?.job.demo === "repair" ? repairGoal : "",
+  );
   const [tab, view] = useState("Changes");
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -388,9 +391,7 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
             className="minor"
             disabled={!!rt.busy}
             onClick={() => {
-              setGoal(
-                "Fix the validation error by changing only the incorrect source binding. Preserve every other line exactly, including identifier conversion and formatting.",
-              );
+              setGoal(repairGoal);
               loop.prepare({ ...job, code: broken });
             }}
           >
@@ -412,6 +413,28 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
       </div>
       {!steps.length ? (
         <>
+          {session.job.demo && (
+            <div className="demo-intro">
+              <b>
+                {session.job.passthrough
+                  ? "Can this date be repaired?"
+                  : "Can Codex fix the mapping?"}
+              </b>
+              <p>
+                {session.job.passthrough
+                  ? "A synthetic Patient has an impossible birth date. Watch the validator and see whether Codex needs more information."
+                  : "The draft copies a surname into the birth date. Watch the R4 check fail, inspect the proposed change and compare the recheck."}
+              </p>
+              {!session.job.passthrough && (
+                <pre>p.family as d → tgt.birthDate = d;</pre>
+              )}
+              <button className="primary" onClick={() => loop.start(goal)}>
+                <Sparkles />
+                Run live demo
+              </button>
+              <small>Real Codex CLI · local WASM · no server writes</small>
+            </div>
+          )}
           {session.job.code !== job.code && (
             <div className="bad">
               Demo draft · This copy maps family to birthDate. Your current map
@@ -440,10 +463,12 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
             after each local check. Check code and keys for sensitive data. Up
             to 3 calls.
           </p>
-          <button className="primary" onClick={() => loop.start(goal)}>
-            <Sparkles />
-            Start iterations
-          </button>
+          {!session.job.demo && (
+            <button className="primary" onClick={() => loop.start(goal)}>
+              <Sparkles />
+              Start iterations
+            </button>
+          )}
         </>
       ) : (
         <>

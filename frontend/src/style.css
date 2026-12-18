@@ -595,3 +595,29 @@ main {
     display: none;
   }
 }
+.demo-links {
+  display: flex;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.demo-links svg {
+  width: 16px;
+}
+.demo-links a:hover,
+.demo-links [aria-current] {
+  color: #5743c9;
+  background: #eeeaff;
+}
+.demo-intro b {
+  font-size: 17px;
+}
+.demo-intro button {
+  width: 100%;
+}
+.demo-intro small {
+  display: block;
+  text-align: center;
+  margin: 10px 0 18px;
+  color: #656581;
+}

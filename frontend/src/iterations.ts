@@ -6,6 +6,7 @@ import { inventory, request } from "./inventory";
 import type { Report } from "./runtime";
 
 export type Job = {
+  demo?: "repair" | "input";
   id: string;
   source: string;
   validation?: string;
