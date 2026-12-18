@@ -1,3 +1,4 @@
+import { SnapshotBoard } from "./CompletenessBoard";
 import { Link, useSearchParams, useNavigate } from "react-router";
 import { Findings } from "./Findings";
 import { StudioBar } from "./StudioBar";
@@ -407,8 +408,28 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
       ? "Unchanged"
       : "Changed";
   };
+  const bytes = files.reduce((n, f) => n + f.size, 0);
+  const largest = files.reduce<Snapshot["files"][number] | undefined>(
+    (a, b) => (!a || b.size > a.size ? b : a),
+    undefined
+  );
+  const seen = new Set<string>();
+  const duplicates = files.filter((f) => {
+    if (!f.hash || f.problem) return false;
+    if (seen.has(f.hash)) return true;
+    seen.add(f.hash);
+    return false;
+  });
+  const empty = files.filter((f) => f.size === 0);
+  const size = (v: number) =>
+    v >= 1048576
+      ? (v / 1048576).toFixed(1) + " MiB"
+      : v >= 1024
+      ? (v / 1024).toFixed(1) + " KiB"
+      : fmt(v) + " B";
   const removed =
     base?.files.filter((f) => !files.some((v) => v.path === f.path)) ?? [];
+  const [kind, setKind] = useState("");
   const [versions, versionsSet] = useState<
     { revision: number; created: string; frozen: boolean }[]
   >([]);
@@ -524,6 +545,40 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                   </div>
                 ))}
               </div>
+              {!!files.length && (
+                <details className="ps-source">
+                  <summary>
+                    Source files · {size(bytes)} ·{" "}
+                    {files.filter((f) => !f.problem).length} analyzed ·{" "}
+                    {empty.length} empty · {duplicates.length} extra copies
+                  </summary>
+                  <div>
+                    Average size {size(bytes / files.length)} · Largest{" "}
+                    {largest && (
+                      <button onClick={() => inspect(largest.path)}>
+                        {largest.path} ({size(largest.size)})
+                      </button>
+                    )}
+                  </div>
+                  {duplicates.length > 0 && (
+                    <p>
+                      Identical files can load the same resources twice. Copies
+                      are counted by content hash.
+                    </p>
+                  )}
+                  {duplicates.map((f) => (
+                    <button key={f.path} onClick={() => inspect(f.path)}>
+                      {f.path} · matches{" "}
+                      {files.find((x) => x.hash === f.hash)?.path}
+                    </button>
+                  ))}
+                  {empty.map((f) => (
+                    <button key={f.path} onClick={() => inspect(f.path)}>
+                      {f.path} · empty
+                    </button>
+                  ))}
+                </details>
+              )}
               <div className="ps-columns">
                 <Findings
                   key={run.id}
@@ -539,15 +594,21 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                 <section className="ps-box">
                   <h2>
                     <Database />
-                    Resource & record counts
+                    Resources by type
                   </h2>
                   {[...totals]
                     .sort((a, b) => b[1] - a[1])
                     .map(([t, v]) => (
-                      <div key={t} className="ps-item">
+                      <button
+                        key={t}
+                        className="ps-item"
+                        title="View field completeness across the snapshot"
+                        onClick={() => setKind(t)}
+                      >
                         <div>{t}</div>
                         <b>{fmt(v)}</b>
-                      </div>
+                        <ChevronRight />
+                      </button>
                     ))}
                   <p>
                     R4 checks include Bundle containers. Other data is profiled
@@ -615,11 +676,22 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               </div>
             </>
           )}
+          {kind && (
+            <SnapshotBoard
+              files={files}
+              previous={base?.files}
+              initial={kind}
+              close={() => setKind("")}
+            />
+          )}
           {focus !== undefined && (
             <Report
               report={report}
               focus={focus}
-              close={() => inspect(undefined)}
+              close={() => {
+                inspect(undefined);
+                setKind("");
+              }}
               useFile={
                 project.available
                   ? async (path) => {

@@ -46,7 +46,7 @@ export function McpSetup() {
     [demo, choose] = useState(false);
   const url = location.origin + "/?profiles&live";
   const config =
-    '[mcp_servers.fhir_pipeline]\ncommand = "npm"\nargs = ["run", "--silent", "mcp"]';
+    '[mcp_servers.fhir_studio]\ncommand = "./backend/target/debug/fhir-pipeline-api"\nargs = ["mcp"]';
   async function check() {
     set("Checking");
     try {
@@ -83,16 +83,12 @@ export function McpSetup() {
             to the running server on macOS and Linux. Run from the repository
             root or set an absolute path.
           </p>
-          <Snippet
-            text={
-              '[mcp_servers.fhir_studio]\ncommand = "./backend/target/debug/fhir-pipeline-api"\nargs = ["mcp"]'
-            }
-          />
+          <Snippet text={config} />
           <p>
             Preview a file with <b>run_live_mapping</b>. Open Live on the
             viewing computer to follow the steps, FML and field explanations. No
-            pairing needed. Analysis and validation use the local Node 24 and
-            WASM runtime.
+            pairing needed. The Rust API runs analysis, FHIRPath, FML and R4
+            validation in the same process.
           </p>
           <details>
             <summary>Optional HTTP transport</summary>
@@ -119,7 +115,7 @@ export function McpSetup() {
           </p>
         </section>
         <details>
-          <summary>Optional extension · Pair a decision table</summary>
+          <summary>Pair a decision table</summary>
           <p>
             Connect an external client to one open decision table. The API check
             only tests the backend. Pairing status appears in the selected tab.
@@ -142,7 +138,7 @@ export function McpSetup() {
             <p>
               {demo
                 ? "Run this from the project root with Node 24. Keep the terminal open. The script prints a one-time code and compares four policies after pairing."
-                : "Open the repository as a trusted Codex project. The repository includes this extension for the decision editor. Run open_live in that MCP session to get a one-time code."}
+                : "Open the repository as a trusted Codex project. Run open_live in the fhir_studio MCP session to get a one-time code."}
             </p>
             <Snippet
               key={String(demo)}

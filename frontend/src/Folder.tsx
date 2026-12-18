@@ -1,3 +1,4 @@
+import { CompletenessBoard } from "./CompletenessBoard";
 import { useEditorQuery } from "./EditorRoute";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { useEffect, useRef, useState } from "react";
@@ -128,7 +129,7 @@ export function Report({
   const [scope, show] = useState(-1);
   const [type, group] = useState("");
   const [base, pick] = useState("");
-  const [field, find] = useState("");
+
   const matches = files.filter(
     (f) =>
       (scope < 0 || level(f) === scope) &&
@@ -146,25 +147,6 @@ export function Report({
   const baseline = others
     .find((f) => f.path === base)
     ?.groups.find((g) => g.type === current?.type);
-  const fields = new Map(current?.fields.map((f) => [f.path, f.present]));
-  const prior = new Map(baseline?.fields.map((f) => [f.path, f.present]));
-  const rows = [...new Set([...fields.keys(), ...prior.keys()])]
-    .filter((k) => k.toLowerCase().includes(field.toLowerCase()))
-    .map((k) => {
-      const count = fields.get(k) ?? 0;
-      const pct = (100 * count) / current.total;
-      const diff = baseline
-        ? pct - (100 * (prior.get(k) ?? 0)) / baseline.total
-        : 0;
-      return { k, count, pct, diff };
-    })
-    .sort(
-      (a, b) =>
-        a.diff - b.diff ||
-        Number(!a.count) - Number(!b.count) ||
-        a.pct - b.pct ||
-        a.k.localeCompare(b.k)
-    );
   useEffect(() => {
     const el = dialog.current!;
     el.showModal();
@@ -209,7 +191,6 @@ export function Report({
                 select(f.path);
                 pick("");
                 group("");
-                find("");
               }}
             >
               <b>{f.path}</b>
@@ -312,71 +293,34 @@ export function Report({
                     </table>
                   </details>
                 ) : null}
-                <h3>Field completeness</h3>
                 <div className="qa-controls">
-                  <select
-                    aria-label="Resource type"
-                    value={current.type}
-                    onChange={(e) => {
-                      group(e.target.value);
-                      pick("");
-                    }}
-                  >
-                    {groups.map((g) => (
-                      <option key={g.type} value={g.type}>
-                        {g.type} ({num(g.total)})
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Compare against"
-                    value={baseline ? base : ""}
-                    onChange={(e) => pick(e.target.value)}
-                  >
-                    <option value="">Compare against…</option>
-                    {others.map((f) => (
-                      <option key={f.path}>{f.path}</option>
-                    ))}
-                  </select>
-                  <input
-                    placeholder="Find field"
-                    value={field}
-                    onChange={(e) => find(e.target.value)}
-                  />
+                  <h3 style={{ marginRight: "auto", flex: "none" }}>
+                    Field completeness
+                  </h3>
+                  {others.length > 0 && (
+                    <select
+                      aria-label="Compare against"
+                      value={baseline ? base : ""}
+                      onChange={(e) => pick(e.target.value)}
+                    >
+                      <option value="">Compare against…</option>
+                      {others.map((f) => (
+                        <option key={f.path}>{f.path}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
-                <p>
-                  Missing optional fields are not errors.{" "}
-                  {baseline &&
-                    "Delta compares coverage rates in percentage points."}
-                </p>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Field</th>
-                      <th>Filled</th>
-                      <th>Missing</th>
-                      {baseline && <th>Delta</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((r) => (
-                      <tr key={r.k}>
-                        <td>{r.k}</td>
-                        <td>
-                          <meter min={0} max={100} value={r.pct} />{" "}
-                          {+r.pct.toFixed(1)}%
-                        </td>
-                        <td>{num(current.total - r.count)}</td>
-                        {baseline && (
-                          <td className={r.diff < 0 ? "q1" : "q4"}>
-                            {r.diff > 0 ? "+" : ""}
-                            {+r.diff.toFixed(1)} pp
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                <CompletenessBoard
+                  key={file.path}
+                  groups={groups}
+                  current={current}
+                  choose={(g) => {
+                    group(g);
+                    pick("");
+                  }}
+                  baseline={baseline}
+                  file={file}
+                />
               </>
             )}
           </div>

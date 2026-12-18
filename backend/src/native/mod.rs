@@ -1,0 +1,125 @@
+//! All workflow execution is local. No remote schema resolution, source logging or delivery.
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    sync::Arc,
+};
+mod assess;
+mod engine;
+mod filters;
+mod policy;
+mod trace;
+mod workflow;
+use engine::ContextR4;
+fn list(v: &Value) -> &[Value] {
+    v.as_array().map(Vec::as_slice).unwrap_or_default()
+}
+fn rows(v: &Value) -> &[Value] {
+    if v.is_array() {
+        list(v)
+    } else {
+        std::slice::from_ref(v)
+    }
+}
+fn text(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+fn hash(b: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(b))
+}
+fn filled(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::String(s) => !s.trim().is_empty(),
+        Value::Array(a) => a.iter().any(filled),
+        Value::Object(o) => o.values().any(filled),
+        _ => true,
+    }
+}
+pub use assess::{assess, parse};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn r4_preview() {
+        let patient = json!({"resourceType":"Patient","birthDate":"31/12/2000"});
+        let a = assess("source.json", 20, &patient).await.unwrap();
+        assert_eq!(a["checked"], 1, "{a}");
+        assert_eq!(a["errors"], 1, "{a}");
+        assert!(!a.to_string().contains("31/12"));
+        let output=engine::transform(r#"map "http://example.org/Repair" = "Repair"
+ uses "http://hl7.org/fhir/StructureDefinition/Patient" as target
+ group Main(source src, target tgt : Patient) {
+ src.birthDate as d where (d.toString().matches('^[0-9]{2}/[0-9]{2}/[0-9]{4}$')) -> tgt.birthDate = (d.substring(6, 4) & '-' & d.substring(3, 2) & '-' & d.substring(0, 2));
+ }"#,&patient,&[]).await.unwrap();
+        assert_eq!(output["birthDate"], "2000-12-31");
+        assert_eq!(assess::validate(&output).await.unwrap().errors, 0);
+    }
+}
+pub use trace::Trace;
+pub use workflow::run;
+
+#[cfg(test)]
+mod regression {
+    use super::*;
+    #[tokio::test]
+    async fn aggregate_only() {
+        let input = parse("a.csv", b"col,col,\r\nsecret,1,2\r\nsecret,1,2\r\n").unwrap();
+        assert_eq!(input[0]["col_2"], "1");
+        let report = assess("a.csv", 42, &input).await.unwrap();
+        assert_eq!(report["warnings"], 1);
+        assert!(!report.to_string().contains("secret"));
+        assert!(parse("a.jsonl", b"{}\ninvalid").is_err());
+        let input = json!({"resourceType":"Bundle","type":"collection","entry":[{"resource":{"resourceType":"Patient","birthDate":"2001-02-29"}},{"resource":{"resourceType":"Patient","birthDate":"31/12/2001"}}]});
+        let report = assess("x", 42, &input).await.unwrap();
+        assert_eq!(report["checked"], 3);
+        assert_eq!(report["affected"], 2, "{}", report["findings"]);
+        assert_eq!(report["errors"], 2, "{}", report["findings"]);
+    }
+    #[test]
+    fn masks_and_contract() {
+        let mut data = json!({"resourceType":"Patient","id":"a","name":[{"family":"x","given":["y"]}],"birthDate":"2000-02-28","other":1,"link":[{"other":{"reference":"Patient/a"}}]});
+        let config = json!({"rules":[{"type":"Patient","enabled":true,"required":["name.family"],"pass":["name","name.family","birthDate","link","link.other","link.other.reference"]}]});
+        assert_eq!(filters::contract(&mut data, &config).unwrap(), 0);
+        assert!(data.get("other").is_none() && data["name"][0].get("given").is_none());
+        filters::mask(&mut data,&json!({"linkIds":true,"rules":{"Patient.birthDate":"shift","Patient.name.family":"remove"},"shiftDays":1})).unwrap();
+        assert_eq!(data["birthDate"], "2000-02-29");
+        assert_eq!(
+            data["link"][0]["other"]["reference"],
+            format!("Patient/{}", text(&data["id"]))
+        );
+        assert!(data.get("name").is_none());
+    }
+    #[tokio::test]
+    async fn ig_routes() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let bytes = include_bytes!("../../../frontend/src/fixtures/hl7.fhir.us.core-6.1.0.tgz");
+        let key = hash(bytes);
+        let archive = json!({key.clone():STANDARD.encode(bytes)});
+        let mut data = json!({"resourceType":"Observation","status":"final","code":{"coding":[{"system":"http://loinc.org","code":"8867-4"}]}});
+        let policy = json!({"packages":[key],"mode":"unique","conditions":[{"name":"hr","expression":"code.coding.where(code='8867-4').exists()"}],"rules":[{"type":"Observation","id":"pulse","profile":"http://hl7.org/fhir/us/core/StructureDefinition/us-core-heart-rate","condition":"hr","enabled":true,"group":"specific"}]});
+        let defs = policy::definitions(&policy, &Value::Null, &archive).unwrap();
+        let mut report = assess::validate(&data).await.unwrap();
+        let routes = policy::check(
+            &mut data,
+            &policy,
+            &defs,
+            None,
+            &mut report,
+            false,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(routes["pulse"], 1);
+        assert!(report.errors > 0);
+        assert_eq!(
+            policy::expand("'@condition(hr)' @condition(hr)", &policy).unwrap(),
+            "'@condition(hr)' (code.coding.where(code='8867-4').exists())"
+        );
+        assert!(policy::expand("@condition(missing)", &policy).is_err());
+    }
+}

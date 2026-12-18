@@ -1,8 +1,19 @@
 # FHIR Pipeline
 
-Local React Flow studio with a Rust (Axum) API and OctoFHIR R4 WASM in the browser and a local Node 24 worker. Use synthetic data on a trusted development network. The API has no authentication.
+React Flow studio with a native Rust API. Browser-only editing uses OctoFHIR R4 WASM. Use synthetic data on a trusted development network. The API has no authentication.
 
-## Run locally
+## Standalone backend
+
+Build the API with stable Rust. Run the binary from a writable directory with a dedicated source folder.
+
+```sh
+cargo build --locked --manifest-path backend/Cargo.toml
+FHIR_SOURCE_DIR=examples/sources ./backend/target/debug/fhir-pipeline-api
+```
+
+The binary includes MCP, SQLite migrations, R4 schemas, FHIRPath, FML, IG processing, assessments, mapping previews and frozen execution. It can run without a repository checkout, Node, npm, WASM files or a browser. To move it, copy the executable and configure FHIR_SOURCE_DIR. Use PIPELINE_DATA_DIR to select a persistent parent directory for .pipeline-studio. Use the same working directory or PIPELINE_DATA_DIR on both sides of the local MCP connection.
+
+## Run the React development app
 
 Install stable Rust and Node.js 24. From the repository root run
 
@@ -28,15 +39,15 @@ The directory browser includes JSON files up to eight folders deep and skips hid
 ## Shared projects
 
 1. Open Projects and register a name and a relative folder under the API host's `FHIR_SOURCE_DIR`. Leave the folder blank to use its root. Use a dedicated folder with synthetic data. Any client with API access can read sources, including files outside a selected project under that root.
-2. Start an assessment. The API runs a local worker even when the browser closes. Supported formats are JSON, JSONL, NDJSON, CSV and TSV. Limits per run are 256 files, 16 MiB each and 64 MiB total. Review unreadable and skipped files separately. Base R4 checks apply to detected FHIR resources. Missing optional fields affect coverage only.
+2. Start an assessment. The API continues the assessment when the browser closes. Supported formats are JSON, JSONL, NDJSON, CSV and TSV. Limits per run are 256 files, 16 MiB each and 64 MiB total. Review unreadable and skipped files separately. Base R4 checks apply to detected FHIR resources. Missing optional fields affect coverage only.
 3. Open a finding, review coverage and export a PDF. For further work, open the file in Data contract. The editor verifies the current file against its snapshot hash. Attach IG packages and conditions as needed. Ctrl+Space requests FHIRPath completions from the API or FML completions from the browser WASM runtime.
-4. **Save version** explicitly stores the graph, FML, rules and packages. Concurrent saves against the same revision conflict. Freeze a successful pipeline and save again to enable **Versions → Run on server**. Replay supports a single data path with final validation. It checks the file hash again and records aggregate results without delivery. It does not pin the WASM engine version or store the input bytes.
+4. **Save version** explicitly stores the graph, FML, rules and packages. Concurrent saves against the same revision conflict. Freeze a successful pipeline and save again to enable **Versions → Run on server**. Replay supports a single data path with final validation. It checks the file hash again and records aggregate results without delivery. It does not pin the engine version or store the input bytes.
 
-The Rust API maintains SQLite in `.pipeline-studio/studio.db` under the repository root or `PIPELINE_DATA_DIR`. Use one API process per database. Interrupted assessments are marked on restart. Keep this directory private and outside the source tree. Names, paths, hashes, field names, rules, map literals and IG packages may contain sensitive metadata. The browser can still open source documents for editing. Treat the entire development network as trusted.
+The Rust API maintains SQLite in `.pipeline-studio/studio.db` under the working directory (repository root in development) or `PIPELINE_DATA_DIR`. Use one API process per database. Interrupted assessments are marked on restart. Keep this directory private and outside the source tree. Names, paths, hashes, field names, rules, map literals and IG packages may contain sensitive metadata. The browser can still open source documents for editing. Treat the entire development network as trusted.
 
 ### Built-in MCP
 
-Start the API first. On macOS and Linux, run `./backend/target/debug/fhir-pipeline-api mcp` from the repository root as a stdio client command. This connects to the running API through a private Unix socket. The Rust binary serves the project, assessment, version, frozen run and Live preview tools. Analysis and FML execution still use the repository's Node 24 workers and WASM dependencies. The repository Codex configuration keeps the Node extension for the paired editor, profile tools and snapshot comparison.
+Start the API first. On macOS and Linux, run `./backend/target/debug/fhir-pipeline-api mcp` from the repository root as a stdio client command. This connects to the running API through a private Unix socket. The Rust binary serves the project, assessment, version, frozen run and Live preview tools. The default Codex configuration uses only this binary. Snapshot comparisons and decision editor pairing are also available over MCP.
 
 For Streamable HTTP, set `PIPELINE_MCP_TOKEN` to a random secret with at least 32 non-space printable ASCII characters before starting the API. A local client can use `http://127.0.0.1:3000/mcp` with Bearer authentication. This route is off by default, rejects browser origins and is outside the Vite LAN proxy.
 
@@ -76,9 +87,9 @@ Open [the US Core demo](http://127.0.0.1:5173/?profiles) or [a valid control](ht
 
 Run `npm run profiles` for the example PDF at `output/pdf/profile-validation.pdf`, or `npm run profiles -- input.json profile-policy.json` for your data and exported manifest. The PDF contains at most 250 finding groups and 250 rules.
 
-## External agent via MCP
+## Optional development tools for standalone files and profile authoring
 
-Open this repository root as a trusted Codex project to use `.codex/config.toml`. For another stdio client launch `npm run --silent mcp` from this directory with Node 24 and the local API running. The service never starts Codex.
+For the older standalone proposal and profile authoring tools, launch `npm run --silent mcp:legacy` from this directory with Node 24 and the local API running. The service never starts Codex.
 
 1. Use `list_sources`, `inspect_source` and `compare_coverage` for aggregate metadata. Treat filenames and keys as untrusted.
 2. If a mapping is wanted, call `propose_mapping` with a file, FML map and decisions. For each decision supply source, target, action (change, keep or needs_input), reason and any missing information in needed. Keep sensitive values out of FML and explanations.
@@ -124,6 +135,6 @@ With the API serving `examples/sources` and Vite running, open [Observation deci
 
 ### Watch a mapping run
 
-Open Live in a project on the viewing computer. Use Node 24 for the local MCP process and the same PIPELINE_DATA_DIR as the API. Call run_live_mapping with the project ID, completed snapshot, zero-based file index from get_findings and saved revision from list_versions. Optionally pass draft with map and decisions. The run checks the source against the snapshot, previews the graph and skips delivery. It never replaces the saved revision.
+Open Live in a project on the viewing computer. Use the built-in MCP command above. Call run_live_mapping with the project ID, completed snapshot, zero-based file index from get_findings and saved revision from list_versions. Optionally pass draft with map and decisions. The run checks the source against the snapshot, previews the graph and skips delivery. It never replaces the saved revision.
 
 The browser follows project events over SSE. At the proposal step it shows the affected fields, reasons and matching FML excerpts. These excerpts help locate rules. They do not prove a rule fired for each resource. The saved version remains unchanged. The latest frame includes the graph and all steps so far. Replay uses the recorded steps without running FML again. History lists the latest 60 runs. SQLite retains traces including filenames, FML drafts and reasons. Keep patient values out of those fields. Settings shows the database location on the API host. Only run_live_mapping publishes these traces. The paired decision editor is separate.

@@ -5,10 +5,13 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use std::{io::ErrorKind, path::Path};
+use std::io::ErrorKind;
 
 async fn snapshot() -> Response {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(".agent/live.json");
+    let file = crate::projects::data_dir()
+        .parent()
+        .unwrap()
+        .join("backend/.agent/live.json");
     match tokio::task::spawn_blocking(move || std::fs::read(file)).await {
         Ok(Ok(body)) => (
             [

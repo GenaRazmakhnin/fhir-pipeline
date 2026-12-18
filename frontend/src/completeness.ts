@@ -1,4 +1,9 @@
-type Field = { path: string; present: number; buckets: number[] };
+type Field = {
+  schemaType?: string | null;
+  path: string;
+  present: number;
+  buckets: number[];
+};
 export type Group = {
   type: string;
   total: number;
@@ -63,7 +68,7 @@ function add(
   group: Accumulator,
   type: string,
   row: Record<string, unknown>,
-  seed: boolean,
+  seed: boolean
 ) {
   const { fields } = group;
   if (seed && !group.total && type === "Patient") {
@@ -185,8 +190,39 @@ export function compare(current: Group, baseline?: Group) {
       buckets:
         field?.buckets ??
         new Array<number>(Math.ceil(current.total / current.bucketSize)).fill(
-          0,
+          0
         ),
     };
   });
+}
+
+// Aggregating counts is exact. Bucket boundaries in separate files need not line up.
+export function mergeGroups(groups: Group[]): Group[] {
+  const totals = new Map<
+    string,
+    { total: number; fields: Map<string, Field> }
+  >();
+  for (const item of groups) {
+    const group = totals.get(item.type) ?? {
+      total: 0,
+      fields: new Map<string, Field>(),
+    };
+    group.total += item.total;
+    for (const field of item.fields) {
+      const previous = group.fields.get(field.path);
+      group.fields.set(field.path, {
+        path: field.path,
+        present: (previous?.present ?? 0) + field.present,
+        schemaType: field.schemaType ?? previous?.schemaType,
+        buckets: [],
+      });
+    }
+    totals.set(item.type, group);
+  }
+  return Array.from(totals, ([type, g]) => ({
+    type,
+    total: g.total,
+    bucketSize: Math.max(1, g.total),
+    fields: Array.from(g.fields.values()),
+  })).sort((a, b) => b.total - a.total);
 }

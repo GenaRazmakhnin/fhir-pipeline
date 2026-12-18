@@ -449,6 +449,38 @@ const PATIENT_FIELDS: &[&str] = &[
     "link",
 ];
 
+// Resolve field types from the embedded R4 schema, never from example literals.
+fn schema_type(kind: &str, path: &str) -> Option<String> {
+    let schemas = octofhir_fhirschema::get_schemas(octofhir_fhirschema::FhirVersion::R4);
+    let mut schema = schemas.get(kind)?;
+    let mut nested = None;
+    let mut parts = path.split('.').peekable();
+    while let Some(part) = parts.next() {
+        let element = loop {
+            if let Some(e) = nested
+                .take()
+                .or(schema.elements.as_ref())
+                .and_then(|m| m.get(part))
+            {
+                break e;
+            }
+            let base = schema.base.as_deref()?.rsplit('/').next()?;
+            schema = schemas.get(base)?;
+        };
+        let t = element.type_name.as_deref().unwrap_or("BackboneElement");
+        if parts.peek().is_none() {
+            return Some(if element.array == Some(true) {
+                format!("{t}[]")
+            } else {
+                t.into()
+            });
+        }
+        nested = element.elements.as_ref();
+        schema = schemas.get(t)?;
+    }
+    None
+}
+
 const BUCKET_SIZE: usize = 500;
 
 #[derive(Default)]
@@ -590,6 +622,10 @@ impl Report {
                 }
             }
         }
+        Ok(report.finish())
+    }
+    fn finish(self) -> Value {
+        let mut report = self;
         let mut groups = Vec::new();
         for (t, group) in report.groups {
             report.truncated |= group.truncated;
@@ -598,14 +634,14 @@ impl Report {
                 .into_iter()
                 .map(|(path, mut count)| {
                     count.buckets.resize(group.total.div_ceil(BUCKET_SIZE), 0);
-                    json!({"path":path,"present":count.present,"buckets":count.buckets})
+                    json!({"path":path,"present":count.present,"buckets":count.buckets,"schemaType":schema_type(&t,&path)})
                 })
                 .collect::<Vec<_>>();
             groups.push(
                 json!({"type":t,"total":group.total,"bucketSize":BUCKET_SIZE,"fields":fields}),
             );
         }
-        Ok(json!({"groups":groups,"skipped":report.skipped,"truncated":report.truncated}))
+        json!({"groups":groups,"skipped":report.skipped,"truncated":report.truncated})
     }
 }
 
@@ -786,10 +822,18 @@ mod tests {
                 group["fields"]
                     .as_array()
                     .unwrap()
-                    .contains(&json!({"path":path,"present":expected,"buckets":[expected]})),
+                    .iter()
+                    .any(|field| field["path"] == path
+                        && field["present"] == expected
+                        && field["buckets"] == json!([expected])),
                 "bad count for {path}"
             );
         }
+        assert_eq!(schema_type("Patient", "birthDate").as_deref(), Some("date"));
+        assert_eq!(
+            schema_type("Patient", "name.given").as_deref(),
+            Some("string[]")
+        );
         let (_, all) = request(&app, "/api/sources/completeness").await;
         assert_eq!(all["groups"][1]["total"], 3);
         assert_eq!(all["skipped"], 1);
@@ -815,4 +859,10 @@ mod tests {
         assert_eq!(patients.fields["birthDate"].present, 5000);
         assert_eq!(patients.fields["birthDate"].buckets, vec![250; 20]);
     }
+}
+
+pub(crate) fn coverage(input: &Value) -> Value {
+    let mut report = Report::default();
+    report.collect(input);
+    report.finish()["groups"].take()
 }

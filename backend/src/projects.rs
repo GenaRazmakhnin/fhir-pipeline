@@ -1,5 +1,6 @@
 //! Durable projects. Only aggregate analysis results are stored. A run publishes its complete
 //! report atomically, so a failing scan never replaces the last good snapshot.
+use crate::native;
 use crate::sources::{FileInfo, Root, Source};
 use axum::{
     Json, Router,
@@ -7,7 +8,6 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -15,16 +15,11 @@ use sqlx::{
     Row, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
-use std::{io, path::PathBuf, process::Stdio, sync::Arc, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::Command,
-    sync::Semaphore,
-    task::spawn_blocking,
-};
+use std::{io, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{sync::Semaphore, task::spawn_blocking};
 
 #[derive(Clone)]
-struct Studio {
+pub(crate) struct Studio {
     db: SqlitePool,
     source: Source,
     workers: Arc<Semaphore>,
@@ -51,7 +46,19 @@ fn decode(row: &sqlx::sqlite::SqliteRow, key: &str) -> Value {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or(Value::Null)
 }
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+pub fn data_dir() -> PathBuf {
+    let root = std::env::var_os("PIPELINE_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let cwd = std::env::current_dir().expect("working directory");
+            if cwd.file_name().is_some_and(|s| s == "backend") && cwd.join("../frontend").is_dir() {
+                cwd.join("..")
+            } else {
+                cwd
+            }
+        });
+    root.join(".pipeline-studio")
+}
 async fn open(dir: PathBuf) -> io::Result<SqlitePool> {
     std::fs::create_dir_all(&dir)?;
     #[cfg(unix)]
@@ -98,19 +105,16 @@ async fn open(dir: PathBuf) -> io::Result<SqlitePool> {
     sqlx::query("UPDATE assessments SET status='interrupted',message='API restarted. Run analysis again.',ended=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE status IN ('queued','running')").execute(&db).await.map_err(io::Error::other)?;
     Ok(db)
 }
-pub async fn router(source: Source) -> io::Result<Router> {
-    let dir = std::env::var_os("PIPELINE_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(ROOT))
-        .join(".pipeline-studio");
+pub async fn router(source: Source) -> io::Result<(Router, Studio)> {
+    let dir = data_dir();
     let db = open(dir.clone()).await?;
     let destinations = crate::destination::router(db.clone(), dir)?;
-    Ok(routes(Studio {
+    let studio = Studio {
         db,
         source,
         workers: Arc::new(Semaphore::new(2)),
-    })
-    .merge(destinations))
+    };
+    Ok((routes(studio.clone()).merge(destinations), studio))
 }
 async fn storage(State(s): State<Studio>) -> Result {
     let (projects,reports,versions,broadcasts):(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM projects), (SELECT count(*) FROM assessments), (SELECT count(*) FROM workflows), (SELECT count(*) FROM broadcasts)").fetch_one(&s.db).await.map_err(internal)?;
@@ -262,7 +266,7 @@ async fn start(State(s): State<Studio>, Path(id): Path<String>, Json(args): Json
         let outcome =
             tokio::time::timeout(Duration::from_secs(900), execute(&s.db, root, folder, run)).await;
         if !matches!(outcome, Ok(Ok(()))) {
-            let _=sqlx::query("UPDATE assessments SET status='failed',ended=strftime('%Y-%m-%dT%H:%M:%fZ','now'),message='Analysis interrupted. Check source access and Node 24 worker.' WHERE id=? AND status IN ('queued','running')").bind(run).execute(&s.db).await;
+            let _=sqlx::query("UPDATE assessments SET status='failed',ended=strftime('%Y-%m-%dT%H:%M:%fZ','now'),message='Analysis interrupted. Check source access and server limits.' WHERE id=? AND status IN ('queued','running')").bind(run).execute(&s.db).await;
         }
     });
     Ok(Json(json!({"id":run,"status":"queued"})))
@@ -287,11 +291,6 @@ async fn execute(db: &SqlitePool, root: Arc<Root>, folder: String, run: i64) -> 
     {
         return Ok(());
     }
-    let mut child = worker("scripts/assessment-worker.mjs")
-        .spawn()
-        .map_err(internal)?;
-    let mut writer = child.stdin.take().ok_or_else(missing)?;
-    let mut lines = BufReader::new(child.stdout.take().ok_or_else(missing)?).lines();
     let mut remaining = 64_u64 * 1024 * 1024;
     let mut entries = Vec::new();
     let mut report_size = 0;
@@ -311,24 +310,24 @@ async fn execute(db: &SqlitePool, root: Arc<Root>, folder: String, run: i64) -> 
             {
                 remaining -= file.size;
                 let hash = format!("{:x}", Sha256::digest(&bytes));
-                let line = json!({"path":file.path,"content":STANDARD.encode(bytes)}).to_string();
-                writer.write_all(line.as_bytes()).await.map_err(internal)?;
-                writer.write_all(b"\n").await.map_err(internal)?;
-                let answer = lines
-                    .next_line()
-                    .await
-                    .map_err(internal)?
-                    .ok_or_else(missing)?;
-                report_size += answer.len();
+                let path = file.path.clone();
+                let value = spawn_blocking(move || {
+                    let input = native::parse(&path, &bytes)?;
+                    tokio::runtime::Handle::current().block_on(native::assess(
+                        &path,
+                        bytes.len(),
+                        &input,
+                    ))
+                })
+                .await;
+                f = match value {
+                    Ok(Ok(v)) => v,
+                    _ => empty(&file, "Cannot parse or analyze input"),
+                };
+                report_size += f.to_string().len();
                 if report_size > 32 * 1024 * 1024 {
                     return Err(internal(()));
                 }
-                let value: Value = serde_json::from_str(&answer).map_err(internal)?;
-                f = if value.get("path").is_some() {
-                    value
-                } else {
-                    empty(&file, "Cannot parse or analyze input")
-                };
                 f["hash"] = json!(hash);
             }
         }
@@ -345,10 +344,6 @@ async fn execute(db: &SqlitePool, root: Arc<Root>, folder: String, run: i64) -> 
         {
             return Ok(());
         }
-    }
-    drop(writer);
-    if !child.wait().await.map_err(internal)?.success() {
-        return Err(internal(()));
     }
     let sum = |key: &str| entries.iter().filter_map(|e| e[key].as_u64()).sum::<u64>();
     let summary = json!({"files":entries.len(),"checked":sum("checked"),"records":sum("records"),"affected":sum("affected"),"errors":sum("errors"),"warnings":sum("warnings"),"problems":entries.iter().filter(|e|e["problem"].is_string()).count()});
@@ -444,18 +439,7 @@ async fn replay(
     let row=sqlx::query("SELECT p.root_hash,a.report,w.graph,w.settings FROM projects p JOIN assessments a ON a.project=p.id JOIN workflows w ON w.project=p.id WHERE p.id=? AND w.frozen=1 AND a.status='complete' AND a.id=? AND w.revision=?")
  .bind(&id).bind(args.snapshot).bind(args.revision).fetch_optional(&s.db).await.map_err(internal)?.ok_or_else(missing)?;
     let (path, content) = verified_file(root, &row, args.file).await?;
-    let message = json!({"graph":decode(&row,"graph"),"settings":row.get::<String,_>("settings"),"path":path,"content":STANDARD.encode(content)});
-    let output = tokio::time::timeout(Duration::from_secs(180), async {
-        let mut child = worker("scripts/replay.mjs").spawn()?;
-        let mut writer = child.stdin.take().unwrap();
-        writer.write_all(message.to_string().as_bytes()).await?;
-        drop(writer);
-        child.wait_with_output().await
-    })
-    .await
-    .map_err(internal)?
-    .map_err(internal)?;
-    let result: Value = serde_json::from_slice(&output.stdout).map_err(internal)?;
+    let result = execute_graph(row, path.clone(), content, native::Trace::default()).await?;
     sqlx::query("INSERT INTO executions(project,revision,snapshot,path,result) VALUES(?,?,?,?,?)")
         .bind(id)
         .bind(args.revision)
@@ -472,18 +456,50 @@ async fn executions(State(s): State<Studio>, Path(id): Path<String>) -> Result {
     Ok(Json(json!(rows.iter().map(|r|json!({"id":r.get::<i64,_>("id"),"revision":r.get::<i64,_>("revision"),"snapshot":r.get::<i64,_>("snapshot"),"path":r.get::<String,_>("path"),"created":r.get::<String,_>("created"),"result":decode(r,"result")})).collect::<Vec<_>>())))
 }
 
-fn worker(script: &str) -> Command {
-    let mut command = Command::new("node");
-    command
-        .arg(script)
-        .current_dir(ROOT)
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .kill_on_drop(true)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    command
+// Keep CPU-heavy validation off the HTTP executor. FML futures may be !Send.
+async fn execute_graph(
+    row: sqlx::sqlite::SqliteRow,
+    path: String,
+    content: Vec<u8>,
+    mut trace: native::Trace,
+) -> Result<Value> {
+    spawn_blocking(move || {
+        let graph = decode(&row, "graph");
+        let settings = row.get::<String, _>("settings");
+        tokio::runtime::Handle::current().block_on(async move {
+            let result = tokio::time::timeout(
+                Duration::from_secs(180),
+                native::run(&graph, &settings, &path, &content, &mut trace),
+            )
+            .await
+            .ok()
+            .and_then(|r| r.ok())
+            .unwrap_or_else(|| json!({"valid":false,"failed":true}));
+            if trace.enabled() {
+                trace.finish(&result).await.map_err(internal)
+            } else {
+                Ok(result)
+            }
+        })
+    })
+    .await
+    .map_err(internal)?
+}
+impl Studio {
+    pub async fn preview(&self, args: Value) -> Result<Value> {
+        let _permit = self.workers.try_acquire().map_err(internal)?;
+        let root = self.source.clone().ok_or_else(conflict)?;
+        let row=sqlx::query("SELECT p.root_hash,a.report,w.graph,w.settings FROM projects p JOIN assessments a ON a.project=p.id JOIN workflows w ON w.project=p.id WHERE p.id=? AND a.status='complete' AND a.id=? AND w.revision=?")
+ .bind(args["project"].as_str()).bind(args["snapshot"].as_i64()).bind(args["revision"].as_i64()).fetch_optional(&self.db).await.map_err(internal)?.ok_or_else(missing)?;
+        let index = args["file"].as_u64().ok_or_else(missing)? as usize;
+        if decode(&row, "report")["files"][index]["problem"].is_string() {
+            return Err(missing());
+        }
+        let (path, content) = verified_file(root, &row, index).await?;
+        let trace = native::Trace::live(self.db.clone(), &args, &path, &decode(&row, "graph"))
+            .map_err(internal)?;
+        execute_graph(row, path, content, trace).await
+    }
 }
 
 async fn verified_file(
@@ -624,5 +640,14 @@ mod tests {
         assert_eq!(result["checked"], 1);
         std::fs::write(file, r#"{"resourceType":"Patient","id":"never-store-it"}"#).unwrap();
         assert_eq!(play().await.unwrap_err().0, StatusCode::CONFLICT);
+    }
+}
+
+#[cfg(test)]
+pub fn test_studio() -> Studio {
+    Studio {
+        db: SqlitePool::connect_lazy("sqlite::memory:").unwrap(),
+        source: None,
+        workers: Arc::new(Semaphore::new(1)),
     }
 }

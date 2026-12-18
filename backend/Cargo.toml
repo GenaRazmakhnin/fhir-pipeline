@@ -5,6 +5,18 @@ edition = "2024"
 publish = false
 
 [dependencies]
+fml-engine = { version = "=0.2.8", default-features = false, features = ["fhirpath"] }
+fml-check = { version = "=0.2.8", default-features = false, features = ["fhirschema"] }
+fml-model = "=0.2.8"
+fml-syntax = "=0.2.8"
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
+csv = "1"
+regex = "1"
+chrono = "0.4"
+hmac = "0.12"
+anyhow = "1"
+uuid = { version = "1", features = ["v4"] }
 rmcp = { version = "=3.9.0", features = ["transport-io", "transport-streamable-http-server"] }
 futures-util = { version = "0.3", default-features = false }
 octofhir-fhirpath = { version = "=0.5.14", default-features = false, features = ["lsp-stdio"] }

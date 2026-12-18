@@ -322,7 +322,7 @@ function Trace({ frame: f }: { frame: Frame }) {
                       {step.title.startsWith("MCP")
                         ? "Agent"
                         : step.title.includes("FML")
-                        ? "WASM"
+                        ? "Rust"
                         : "Studio"}
                     </b>
                   </div>

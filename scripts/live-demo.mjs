@@ -6,8 +6,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 const client = new Client({ name: "pipeline-live-demo", version: "1.0.0" });
 await client.connect(
   new StdioClientTransport({
-    command: process.execPath,
-    args: [fileURLToPath(new URL("./mcp.mjs", import.meta.url))],
+    command: fileURLToPath(new URL("../backend/target/debug/fhir-pipeline-api", import.meta.url)),
+    args: ["mcp"],
   })
 );
 async function call(name, args = {}) {

@@ -1,4 +1,5 @@
-//! Both transports execute tools in the API process. Only FML/validation uses a WASM worker.
+//! Both transports execute tools in the API process.
+use crate::projects;
 use axum::{
     Router,
     extract::Request,
@@ -16,13 +17,11 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{io, process::Stdio, time::Duration};
-use tokio::{io::AsyncWriteExt, process::Command};
+use std::{io, time::Duration};
 
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
 #[cfg(unix)]
 fn socket() -> std::path::PathBuf {
-    std::path::Path::new(ROOT).join(".pipeline-studio/mcp.sock")
+    projects::data_dir().join("mcp.sock")
 }
 
 #[cfg(unix)]
@@ -41,7 +40,7 @@ pub async fn stdio() -> io::Result<()> {
 
 // Called only after binding the exclusive API port. Do not unlink unrelated files.
 #[cfg(unix)]
-pub fn listen() -> io::Result<()> {
+pub fn listen(projects: projects::Studio) -> io::Result<()> {
     use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
     let path = socket();
     let dir = path.parent().unwrap();
@@ -63,8 +62,9 @@ pub fn listen() -> io::Result<()> {
     let listener = tokio::net::UnixListener::bind(path)?;
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
+            let projects = projects.clone();
             tokio::spawn(async move {
-                if let Ok(service) = Studio::new().serve(socket).await {
+                if let Ok(service) = Studio::new(projects).serve(socket).await {
                     let _ = service.waiting().await;
                 }
             });
@@ -73,7 +73,7 @@ pub fn listen() -> io::Result<()> {
     Ok(())
 }
 
-pub fn http() -> io::Result<Router> {
+pub fn http(projects: projects::Studio) -> io::Result<Router> {
     let Some(token) = std::env::var_os("PIPELINE_MCP_TOKEN") else {
         return Ok(Router::new());
     };
@@ -83,13 +83,13 @@ pub fn http() -> io::Result<Router> {
             "PIPELINE_MCP_TOKEN needs at least 32 printable non-space ASCII bytes",
         ));
     }
-    Ok(endpoint(&token))
+    Ok(endpoint(&token, projects))
 }
 
-fn endpoint(token: &str) -> Router {
+fn endpoint(token: &str, projects: projects::Studio) -> Router {
     let expected = format!("Bearer {token}");
     let service: StreamableHttpService<Studio, LocalSessionManager> = StreamableHttpService::new(
-        || Ok(Studio::new()),
+        move || Ok(Studio::new(projects.clone())),
         Default::default(),
         StreamableHttpServerConfig::default().with_max_request_body_bytes(512 * 1024),
     );
@@ -114,11 +114,15 @@ fn endpoint(token: &str) -> Router {
 
 #[derive(Clone)]
 struct Studio {
+    paired: std::sync::Arc<tokio::sync::Mutex<Option<String>>>,
+    projects: projects::Studio,
     tool_router: ToolRouter<Self>,
 }
 impl Studio {
-    fn new() -> Self {
+    fn new(projects: projects::Studio) -> Self {
         Self {
+            paired: Default::default(),
+            projects,
             tool_router: Self::tool_router(),
         }
     }
@@ -221,8 +225,116 @@ async fn request(
         .await
         .map_err(|_| ERROR)
 }
+
+#[derive(Deserialize, schemars::JsonSchema)]
+struct Compare {
+    project: String,
+    baseline: u64,
+    run: u64,
+}
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    Unique,
+    First,
+    Collect,
+}
+#[derive(Deserialize, Serialize, schemars::JsonSchema)]
+struct DecisionPreview {
+    rev: u64,
+    mode: Mode,
+    reverse: bool,
+}
+async fn relay(route: &str, body: Value) -> Result<Value, String> {
+    let call = async {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(24))
+            .build()?;
+        client
+            .post(format!("http://127.0.0.1:3000/api/live/{route}"))
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await
+    };
+    call.await
+        .map_err(|_| "Pairing expired or unavailable".to_string())
+}
+impl Studio {
+    async fn paired_command(&self, preview: Value) -> Reply {
+        let agent = self
+            .paired
+            .lock()
+            .await
+            .clone()
+            .ok_or("Call open_live first")?;
+        Ok(relay("command", json!({"agent":agent,"preview":preview}))
+            .await?
+            .to_string())
+    }
+}
 #[tool_router]
 impl Studio {
+    #[tool(
+        description = "Create a one-use pairing code for the browser decision editor on this connection."
+    )]
+    async fn open_live(&self) -> Reply {
+        let session = relay("open", json!({})).await?;
+        *self.paired.lock().await = session["agent"].as_str().map(String::from);
+        Ok(json!({"code":session["code"]}).to_string())
+    }
+    #[tool(description = "Read aggregate results and revision of the paired decision editor.")]
+    async fn inspect_live(&self) -> Reply {
+        self.paired_command(Value::Null).await
+    }
+    #[tool(description = "Preview a decision mode in the paired browser, without saving.")]
+    async fn preview_live(&self, Parameters(p): Parameters<DecisionPreview>) -> Reply {
+        self.paired_command(json!(p)).await
+    }
+    #[tool(
+        description = "Compare file hashes and aggregate counts of completed assessments.",
+        annotations(read_only_hint = true)
+    )]
+    async fn compare_snapshots(&self, Parameters(p): Parameters<Compare>) -> Reply {
+        use std::collections::BTreeMap;
+        let mut versions = Vec::new();
+        for run in [p.baseline, p.run] {
+            let data = request(Some(&p.project), &format!("/runs/{run}"), None).await?;
+            let files = data["report"]["files"]
+                .as_array()
+                .ok_or(ERROR)?
+                .iter()
+                .map(|f| {
+                    (
+                        f["path"].as_str().unwrap_or_default().to_owned(),
+                        f["hash"].clone(),
+                    )
+                })
+                .collect::<BTreeMap<_, _>>();
+            versions.push((files, data["run"]["summary"].clone()));
+        }
+        let (a, b) = (&versions[0].0, &versions[1].0);
+        let mut counts = json!({"added":0,"removed":0,"changed":0,"unchanged":0,"unknown":0});
+        for path in a
+            .keys()
+            .chain(b.keys())
+            .collect::<std::collections::BTreeSet<_>>()
+        {
+            let key = match (a.get(path), b.get(path)) {
+                (None, _) => "added",
+                (_, None) => "removed",
+                (Some(x), Some(y)) if x.is_null() || y.is_null() => "unknown",
+                (Some(x), Some(y)) if x == y => "unchanged",
+                _ => "changed",
+            };
+            counts[key] = json!(counts[key].as_u64().unwrap() + 1);
+        }
+        Ok(json!({"counts":counts,"baseline":versions[0].1,"current":versions[1].1}).to_string())
+    }
     #[tool(
         description = "List Studio projects and latest assessment status",
         annotations(read_only_hint = true)
@@ -317,30 +429,12 @@ impl Studio {
     )]
     async fn run_live_mapping(&self, Parameters(p): Parameters<Preview>) -> Reply {
         let error = "Live preview failed. Check snapshot, workflow, FML and explanations.";
-        let mut worker = Command::new("node");
-        worker
-            .arg(format!("{ROOT}/scripts/live-worker.mjs"))
-            .env_remove("PIPELINE_MCP_TOKEN")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true);
-        let mut child = worker.spawn().map_err(|_| "Node 24 required")?;
-        child
-            .stdin
-            .take()
-            .ok_or(error)?
-            .write_all(&serde_json::to_vec(&p).map_err(|_| error)?)
+        let args = serde_json::to_value(p).map_err(|_| error)?;
+        self.projects
+            .preview(args)
             .await
-            .map_err(|_| error)?;
-        let output = tokio::time::timeout(Duration::from_secs(190), child.wait_with_output())
-            .await
-            .map_err(|_| error)?
-            .map_err(|_| error)?;
-        if !output.status.success() {
-            return Err(error.to_string());
-        }
-        String::from_utf8(output.stdout).map_err(|_| error.to_string())
+            .map(|value| value.to_string())
+            .map_err(|_| error.into())
     }
 }
 
@@ -352,7 +446,7 @@ mod tests {
 
     #[tokio::test]
     async fn http_is_token_protected_and_rejects_browser_origins() {
-        let app = endpoint("test");
+        let app = endpoint("test", projects::test_studio());
         for (token, origin, expected) in [
             ("Bearer wrong", false, StatusCode::UNAUTHORIZED),
             ("Bearer test", true, StatusCode::FORBIDDEN),
@@ -374,7 +468,7 @@ mod tests {
     #[test]
     fn live_tool_exposes_field_reasons() {
         let tools = Studio::tool_router().list_all();
-        assert_eq!(tools.len(), 8);
+        assert_eq!(tools.len(), 12);
         let live = tools
             .iter()
             .find(|tool| tool.name == "run_live_mapping")

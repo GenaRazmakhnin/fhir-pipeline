@@ -1,3 +1,4 @@
+import { CompletenessBoard } from "./CompletenessBoard";
 import { useEditorQuery } from "./EditorRoute";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Grid3X3, X, Search, ShieldCheck, Download } from "lucide-react";
@@ -57,7 +58,7 @@ function useReport(path: string, data: unknown, enabled = true) {
             ? { groups: completeness(data) }
             : await request(
                 "sources/completeness" +
-                  (path ? "?path=" + encodeURIComponent(path) : ""),
+                  (path ? "?path=" + encodeURIComponent(path) : "")
               );
         if (!stale) set(result);
       } catch (e) {
@@ -85,7 +86,7 @@ export function CoverageButton(props: Props) {
           {...props}
           file={
             props.file ??
-            (props.launch ? (params.get("coverage") ?? undefined) : undefined)
+            (props.launch ? params.get("coverage") ?? undefined : undefined)
           }
           close={() => show(false)}
         />
@@ -107,10 +108,11 @@ function Heatmap({
     [base, compareTo] = useState(
       before === undefined
         ? launch
-          ? (params.get("baseline") ?? "")
+          ? params.get("baseline") ?? ""
           : ""
-        : "original",
+        : "original"
     );
+  const [tree, setTree] = useState(true);
   const [type, choose] = useState("Patient");
   const [filter, search] = useState(""),
     [sort, order] = useState("path"),
@@ -139,7 +141,7 @@ function Heatmap({
   const showDelta = comparable && deltaMode;
   const baselineBuckets = useMemo(
     () => new Map(ref?.fields.map((f) => [f.path, f.buckets])),
-    [ref],
+    [ref]
   );
   const rows = useMemo(() => (group ? compare(group, ref) : []), [group, ref]);
   const visible = rows
@@ -148,8 +150,8 @@ function Heatmap({
       sort === "missing"
         ? b.missing - a.missing
         : sort === "delta"
-          ? Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0)
-          : a.path.localeCompare(b.path),
+        ? Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0)
+        : a.path.localeCompare(b.path)
     );
   const selected = visible.find((r) => r.path === highlight) ?? visible[0];
   const download = () => {
@@ -168,11 +170,11 @@ function Heatmap({
               fields: rows,
             },
             null,
-            2,
+            2
           ),
         ],
-        { type: "application/json" },
-      ),
+        { type: "application/json" }
+      )
     );
     link.download = "completeness.json";
     link.click();
@@ -218,19 +220,21 @@ function Heatmap({
             </select>
           </label>
         )}
-        <label>
-          Resource
-          <select
-            value={group?.type ?? ""}
-            onChange={(e) => choose(e.target.value)}
-          >
-            {groups.map((g) => (
-              <option value={g.type} key={g.type}>
-                {g.type} · {num(g.total)}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!tree && (
+          <label>
+            Resource
+            <select
+              value={group?.type ?? ""}
+              onChange={(e) => choose(e.target.value)}
+            >
+              {groups.map((g) => (
+                <option value={g.type} key={g.type}>
+                  {g.type} · {num(g.total)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {(data === undefined || before !== undefined) && (
           <label>
             Compare to
@@ -248,6 +252,13 @@ function Heatmap({
             </select>
           </label>
         )}
+        <button
+          className="coverage"
+          style={{ marginLeft: "auto" }}
+          onClick={() => setTree(!tree)}
+        >
+          {tree ? "Bucket matrix" : "Field tree"}
+        </button>
       </div>
       {source.error || baseline.error ? (
         <p className="bad">{source.error || baseline.error}</p>
@@ -272,183 +283,202 @@ function Heatmap({
               No {group.type} resources in the baseline. Difference unavailable.
             </p>
           )}
-          <div className="metrics">
-            <div>
-              <small>Resources</small>
-              <b>{num(group.total)}</b>
-              <small>{group.type}</small>
-            </div>
-            <div>
-              <small>Field paths</small>
-              <b>{rows.length}</b>
-              <small>
-                {rows.filter((r) => r.missing === 0).length} fully populated
-              </small>
-            </div>
-            <div className="metric-selected">
-              <small>{selected?.path || "No matching fields"}</small>
-              {selected && (
-                <>
-                  <b>
-                    {pct(selected.percent)} <em>present</em>
-                  </b>
+          {tree ? (
+            <CompletenessBoard
+              key={path}
+              groups={groups}
+              current={group}
+              choose={choose}
+              baseline={ref}
+            />
+          ) : (
+            <>
+              <div className="metrics">
+                <div>
+                  <small>Resources</small>
+                  <b>{num(group.total)}</b>
+                  <small>{group.type}</small>
+                </div>
+                <div>
+                  <small>Field paths</small>
+                  <b>{rows.length}</b>
                   <small>
-                    {num(selected.present)} filled · {num(selected.missing)}{" "}
-                    missing
+                    {rows.filter((r) => r.missing === 0).length} fully populated
                   </small>
-                </>
-              )}
-            </div>
-            {ref && selected && (
-              <div>
-                <small>Change vs. baseline</small>
-                <b>{selected.delta === null ? "—" : diff(selected.delta)}</b>
-                <small>{num(ref.total)} baseline resources</small>
-              </div>
-            )}
-          </div>
-          <div className="actions">
-            <label>
-              <Search size={15} />
-              <input
-                placeholder="Find field path"
-                value={filter}
-                onChange={(e) => search(e.target.value)}
-              />
-            </label>
-            <select
-              aria-label="Sort fields"
-              value={sort}
-              onChange={(e) => order(e.target.value)}
-            >
-              <option value="path">Field name</option>
-              <option value="missing">Most missing</option>
-              {ref && <option value="delta">Largest change</option>}
-            </select>
-            {comparable && (
-              <button
-                className="minor"
-                aria-pressed={deltaMode}
-                onClick={() => toggle(!deltaMode)}
-              >
-                {showDelta ? "Show coverage" : "Show changes"}
-              </button>
-            )}
-            <div className="scale">
-              {showDelta ? "−100 pp" : "0%"}{" "}
-              {(showDelta ? changes : palette).map((c) => (
-                <i key={c} style={{ background: c }} />
-              ))}{" "}
-              {showDelta ? "+100 pp" : "100%"}
-            </div>
-          </div>
-          <div className="scroll">
-            <table>
-              <thead>
-                <tr>
-                  <th>Field path</th>
-                  <th>Present</th>
-                  <th>Missing</th>
-                  <th>Filled %</th>
-                  {ref && (
+                </div>
+                <div className="metric-selected">
+                  <small>{selected?.path || "No matching fields"}</small>
+                  {selected && (
                     <>
-                      <th>Baseline</th>
-                      <th>Δ pp</th>
+                      <b>
+                        {pct(selected.percent)} <em>present</em>
+                      </b>
+                      <small>
+                        {num(selected.present)} filled · {num(selected.missing)}{" "}
+                        missing
+                      </small>
                     </>
                   )}
-                  <th>Consecutive groups of {group.bucketSize}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((r) => (
-                  <tr
-                    key={r.path}
-                    className={r === selected ? "highlight" : ""}
-                    onClick={() => focus(r.path)}
+                </div>
+                {ref && selected && (
+                  <div>
+                    <small>Change vs. baseline</small>
+                    <b>
+                      {selected.delta === null ? "—" : diff(selected.delta)}
+                    </b>
+                    <small>{num(ref.total)} baseline resources</small>
+                  </div>
+                )}
+              </div>
+              <div className="actions">
+                <label>
+                  <Search size={15} />
+                  <input
+                    placeholder="Find field path"
+                    value={filter}
+                    onChange={(e) => search(e.target.value)}
+                  />
+                </label>
+                <select
+                  aria-label="Sort fields"
+                  value={sort}
+                  onChange={(e) => order(e.target.value)}
+                >
+                  <option value="path">Field name</option>
+                  <option value="missing">Most missing</option>
+                  {ref && <option value="delta">Largest change</option>}
+                </select>
+                {comparable && (
+                  <button
+                    className="minor"
+                    aria-pressed={deltaMode}
+                    onClick={() => toggle(!deltaMode)}
                   >
-                    <td>
-                      <button onClick={() => focus(r.path)}>{r.path}</button>
-                    </td>
-                    <td>{num(r.present)}</td>
-                    <td>{num(r.missing)}</td>
-                    <td>
-                      <b>{pct(r.percent)}</b>
-                    </td>
-                    {ref && (
-                      <>
+                    {showDelta ? "Show coverage" : "Show changes"}
+                  </button>
+                )}
+                <div className="scale">
+                  {showDelta ? "−100 pp" : "0%"}{" "}
+                  {(showDelta ? changes : palette).map((c) => (
+                    <i key={c} style={{ background: c }} />
+                  ))}{" "}
+                  {showDelta ? "+100 pp" : "100%"}
+                </div>
+              </div>
+              <div className="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Field path</th>
+                      <th>Present</th>
+                      <th>Missing</th>
+                      <th>Filled %</th>
+                      {ref && (
+                        <>
+                          <th>Baseline</th>
+                          <th>Δ pp</th>
+                        </>
+                      )}
+                      <th>Consecutive groups of {group.bucketSize}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((r) => (
+                      <tr
+                        key={r.path}
+                        className={r === selected ? "highlight" : ""}
+                        onClick={() => focus(r.path)}
+                      >
                         <td>
-                          {r.delta === null ? "—" : pct(r.percent - r.delta)}
+                          <button onClick={() => focus(r.path)}>
+                            {r.path}
+                          </button>
                         </td>
-                        <td
-                          className={
-                            (r.delta || 0) < 0
-                              ? "decline"
-                              : (r.delta || 0) > 0
-                                ? "gain"
-                                : ""
-                          }
-                        >
-                          {r.delta === null ? "—" : diff(r.delta)}
+                        <td>{num(r.present)}</td>
+                        <td>{num(r.missing)}</td>
+                        <td>
+                          <b>{pct(r.percent)}</b>
                         </td>
-                      </>
-                    )}
-                    <td>
-                      <div className="strip">
-                        {r.buckets.map((count, i) => {
-                          const start = i * group.bucketSize,
-                            size = Math.min(
-                              group.bucketSize,
-                              group.total - start,
-                            );
-                          const change =
-                            (count - (baselineBuckets.get(r.path)?.[i] ?? 0)) /
-                            size;
-                          const description =
-                            r.path +
-                            " · " +
-                            num(start + 1) +
-                            "–" +
-                            num(start + size) +
-                            " · " +
-                            count +
-                            "/" +
-                            size +
-                            " present (" +
-                            pct((100 * count) / size) +
-                            ")" +
-                            (showDelta ? " · " + diff(change * 100) : "");
-                          return (
-                            <i
-                              key={i}
-                              title={description}
-                              onMouseEnter={() => hover(description)}
-                              onMouseLeave={() => hover("")}
-                              style={{
-                                background: showDelta
-                                  ? changes[
-                                      5 +
-                                        Math.sign(change) *
-                                          Math.ceil(Math.abs(change) * 5)
-                                    ]
-                                  : color(count / size),
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!visible.length && <p>No matching fields</p>}
-          </div>
-          <div className="footnote">
-            {tip ||
-              (showDelta
-                ? "Groups are compared by position in the files, not by patient identity. Green = increase. Red = decrease."
-                : "One count per resource and path. Blank strings, nulls and empty containers are missing. False and zero count as present. Δ = current − baseline.")}
-          </div>
+                        {ref && (
+                          <>
+                            <td>
+                              {r.delta === null
+                                ? "—"
+                                : pct(r.percent - r.delta)}
+                            </td>
+                            <td
+                              className={
+                                (r.delta || 0) < 0
+                                  ? "decline"
+                                  : (r.delta || 0) > 0
+                                  ? "gain"
+                                  : ""
+                              }
+                            >
+                              {r.delta === null ? "—" : diff(r.delta)}
+                            </td>
+                          </>
+                        )}
+                        <td>
+                          <div className="strip">
+                            {r.buckets.map((count, i) => {
+                              const start = i * group.bucketSize,
+                                size = Math.min(
+                                  group.bucketSize,
+                                  group.total - start
+                                );
+                              const change =
+                                (count -
+                                  (baselineBuckets.get(r.path)?.[i] ?? 0)) /
+                                size;
+                              const description =
+                                r.path +
+                                " · " +
+                                num(start + 1) +
+                                "–" +
+                                num(start + size) +
+                                " · " +
+                                count +
+                                "/" +
+                                size +
+                                " present (" +
+                                pct((100 * count) / size) +
+                                ")" +
+                                (showDelta ? " · " + diff(change * 100) : "");
+                              return (
+                                <i
+                                  key={i}
+                                  title={description}
+                                  onMouseEnter={() => hover(description)}
+                                  onMouseLeave={() => hover("")}
+                                  style={{
+                                    background: showDelta
+                                      ? changes[
+                                          5 +
+                                            Math.sign(change) *
+                                              Math.ceil(Math.abs(change) * 5)
+                                        ]
+                                      : color(count / size),
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {!visible.length && <p>No matching fields</p>}
+              </div>
+              <div className="footnote">
+                {tip ||
+                  (showDelta
+                    ? "Groups are compared by position in the files, not by patient identity. Green = increase. Red = decrease."
+                    : "One count per resource and path. Blank strings, nulls and empty containers are missing. False and zero count as present. Δ = current − baseline.")}
+              </div>
+            </>
+          )}
         </>
       )}
     </dialog>
