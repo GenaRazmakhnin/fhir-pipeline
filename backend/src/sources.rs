@@ -484,7 +484,72 @@ fn schema_type(kind: &str, path: &str) -> Option<String> {
 const BUCKET_SIZE: usize = 500;
 
 #[derive(Default)]
+pub(crate) struct FieldQuality {
+    observed: BTreeSet<&'static str>,
+    nulls: RecordCount,
+    blank: RecordCount,
+    empty_arrays: RecordCount,
+}
+
+#[derive(Default)]
+struct RecordCount {
+    last: usize,
+    total: usize,
+}
+
+impl RecordCount {
+    fn add(&mut self, record: usize) {
+        if self.last != record {
+            self.last = record;
+            self.total += 1;
+        }
+    }
+}
+
+impl FieldQuality {
+    // The record is one-based. Count each kind of gap once per record,
+    // even when another occurrence of this field has a populated value.
+    pub(crate) fn observe(
+        &mut self,
+        value: &Value,
+        record: usize,
+        array_item: bool,
+    ) -> &'static str {
+        let kind = match value {
+            Value::Null => {
+                self.nulls.add(record);
+                "null"
+            }
+            Value::String(s) => {
+                if s.trim().is_empty() {
+                    self.blank.add(record);
+                }
+                "string"
+            }
+            Value::Array(items) => {
+                if items.is_empty() {
+                    self.empty_arrays.add(record);
+                }
+                "array"
+            }
+            Value::Bool(_) => "boolean",
+            Value::Number(_) => "number",
+            Value::Object(_) => "object",
+        };
+        if !array_item {
+            self.observed.insert(kind);
+        }
+        kind
+    }
+
+    pub(crate) fn summary(&self) -> Value {
+        json!({"observed":self.observed,"nulls":self.nulls.total,"blank":self.blank.total,"emptyArrays":self.empty_arrays.total})
+    }
+}
+
+#[derive(Default)]
 struct FieldCount {
+    quality: FieldQuality,
     present: usize,
     last_record: usize,
     buckets: Vec<u16>,
@@ -514,13 +579,13 @@ impl Coverage {
                 self.truncated = true;
                 continue;
             }
-            self.visit(&mut key.clone(), value);
+            self.visit(&mut key.clone(), value, false);
         }
     }
 
     // Repeated arrays share a field path. A record contributes at most once
     // to each numerator, even across nested arrays and duplicate values.
-    fn visit(&mut self, path: &mut String, value: &Value) -> bool {
+    fn visit(&mut self, path: &mut String, value: &Value, array_item: bool) -> bool {
         let mut present = false;
         match value {
             Value::Null => {}
@@ -528,7 +593,7 @@ impl Coverage {
             Value::Bool(_) | Value::Number(_) => present = true,
             Value::Array(items) => {
                 for item in items {
-                    present |= self.visit(path, item);
+                    present |= self.visit(path, item, true);
                 }
             }
             Value::Object(obj) => {
@@ -540,7 +605,7 @@ impl Coverage {
                     }
                     path.push('.');
                     path.push_str(key);
-                    present |= self.visit(path, item);
+                    present |= self.visit(path, item, false);
                     path.truncate(len);
                 }
             }
@@ -553,6 +618,7 @@ impl Coverage {
             self.truncated = true;
             return present;
         };
+        count.quality.observe(value, self.total, array_item);
         if present && count.last_record != self.total {
             count.present += 1;
             count.last_record = self.total;
@@ -634,7 +700,7 @@ impl Report {
                 .into_iter()
                 .map(|(path, mut count)| {
                     count.buckets.resize(group.total.div_ceil(BUCKET_SIZE), 0);
-                    json!({"path":path,"present":count.present,"buckets":count.buckets,"schemaType":schema_type(&t,&path)})
+                    json!({"path":path,"present":count.present,"buckets":count.buckets,"schemaType":schema_type(&t,&path),"quality":count.quality.summary()})
                 })
                 .collect::<Vec<_>>();
             groups.push(
@@ -837,6 +903,26 @@ mod tests {
         let (_, all) = request(&app, "/api/sources/completeness").await;
         assert_eq!(all["groups"][1]["total"], 3);
         assert_eq!(all["skipped"], 1);
+    }
+
+    #[test]
+    fn gap_counts_ignore_repetition_and_never_store_literals() {
+        let groups = coverage(&json!([
+            {"resourceType":"Patient","name":[{"given":[null,null,"  ","secret"]},{"given":[]}]},
+            {"resourceType":"Patient","name":[{"given":null}]}
+        ]));
+        let field = groups[0]["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == "name.given")
+            .unwrap();
+        assert_eq!(field["present"], 1);
+        assert_eq!(
+            field["quality"],
+            json!({"observed":["array","null"],"blank":1,"nulls":2,"emptyArrays":1})
+        );
+        assert!(!groups.to_string().contains("secret"));
     }
 
     #[test]

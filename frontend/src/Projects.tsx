@@ -2,7 +2,7 @@ import { SnapshotBoard } from "./CompletenessBoard";
 import { Link, useSearchParams, useNavigate } from "react-router";
 import { Findings } from "./Findings";
 import { StudioBar } from "./StudioBar";
-import { projectLink, reportTab as getTab } from "./routes";
+import { contractLink, projectLink, reportTab as getTab } from "./routes";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowRight,
@@ -681,6 +681,21 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               files={files}
               previous={base?.files}
               initial={kind}
+              onContract={
+                project.available
+                  ? (type, file) => {
+                      navigate(
+                        contractLink(
+                          project.id,
+                          run.id,
+                          type,
+                          file ? files.indexOf(file) : undefined
+                        ),
+                        { state: { openContract: true } }
+                      );
+                    }
+                  : undefined
+              }
               close={() => setKind("")}
             />
           )}

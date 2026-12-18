@@ -53,6 +53,7 @@ pub fn parse(path: &str, bytes: &[u8]) -> Result<Value> {
 }
 #[derive(Default)]
 struct Field {
+    quality: crate::sources::FieldQuality,
     types: BTreeMap<&'static str, usize>,
     last: usize,
     present: usize,
@@ -72,22 +73,10 @@ impl Profile {
             self.truncated = true;
             return filled(v);
         }
-        let kind = match v {
-            Value::Object(_) => "object",
-            Value::Array(_) => "array",
-            Value::Null => "null",
-            Value::Bool(_) => "boolean",
-            Value::String(_) => "string",
-            _ => "number",
-        };
         if !path.is_empty() {
-            *self
-                .fields
-                .entry(path.into())
-                .or_default()
-                .types
-                .entry(kind)
-                .or_default() += 1
+            let field = self.fields.entry(path.into()).or_default();
+            let kind = field.quality.observe(v, i + 1, false);
+            *field.types.entry(kind).or_default() += 1;
         }
         let mut present = false;
         match v {
@@ -244,7 +233,7 @@ impl Report {
             );
             self.shapes.push(json!({"path":path,"types":f.types.keys().collect::<Vec<_>>(),"total":total,"present":f.present}));
             f.buckets.resize(total.div_ceil(500), 0);
-            fields.push(json!({"path":k,"present":f.present,"buckets":f.buckets}));
+            fields.push(json!({"path":k,"present":f.present,"buckets":f.buckets,"quality":f.quality.summary()}));
         }
         self.groups.push(json!({"type":if prefix.is_empty(){"JSON".to_string()}else{format!("JSON · {prefix}")},"total":total,"bucketSize":500,"fields":fields}));
     }

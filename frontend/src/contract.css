@@ -164,3 +164,19 @@
 .contract-totals strong {
   color: #ac3c52;
 }
+
+.heat .switches .cb-contract {
+  margin-left: auto;
+  font-size: 12px;
+  padding: 9px 13px;
+}
+.contract-disabled, .contract-minimums {
+  padding: 12px;
+  background: #f3f5fc;
+  border-radius: 10px;
+  margin-top: 12px;
+}
+.contract-minimums { display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+.contract-minimums p {margin:4px 0 0}
+.contract-gap-list {display:flex; gap:6px; flex-wrap:wrap; max-height:88px; overflow:auto; width:100%}
+.contract-gap-list button {background:#fff5df; color:#764817; padding:5px 8px; border-radius:6px; font-size:12px}

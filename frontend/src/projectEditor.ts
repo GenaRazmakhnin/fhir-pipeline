@@ -28,9 +28,10 @@ export async function openProject(id: string, q: URLSearchParams) {
     ? { ...snapshot.report, time: run.ended }
     : undefined;
   const graph: Pipeline = stored?.graph ?? starter();
+  const wantsContract = q.has("contractType");
   if (!stored) {
     graph.title = project.name;
-    if (!q.has("file")) {
+    if (!q.has("file") && !wantsContract) {
       graph.nodes = graph.nodes.slice(0, 2);
       graph.edges = graph.edges.slice(0, 1);
     }
@@ -81,10 +82,7 @@ export async function openProject(id: string, q: URLSearchParams) {
     }
     throw Error("Unknown project source");
   }
-  if (q.has("file")) {
-    const index = Number(q.get("file"));
-    const input = await read(index);
-    const file = files[index];
+  if (q.has("file") || wantsContract) {
     if (
       stored &&
       !stored.frozen &&
@@ -97,6 +95,11 @@ export async function openProject(id: string, q: URLSearchParams) {
       graph.nodes.push(...full.nodes.slice(2));
       graph.edges.push(...full.edges.slice(1));
     }
+  }
+  if (q.has("file")) {
+    const index = Number(q.get("file"));
+    const input = await read(index);
+    const file = files[index];
     const node = graph.nodes.find((n) => n.data.kind === "directory");
     if (!node) throw Error("Add a directory block before opening a file.");
     settings[node.id] = {

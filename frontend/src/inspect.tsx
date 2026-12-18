@@ -5,6 +5,7 @@ import { ProfileReport } from "./ProfileReport";
 import { activePolicy } from "./profilePolicy";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { Comparison } from "./Diagnostics";
+import { snapshotContractGroups } from "./contract";
 import ContractEditor from "./ContractEditor";
 import MaskEditor from "./MaskEditor";
 import ConformanceReport from "./ConformanceReport";
@@ -40,7 +41,7 @@ function Download({ value, name }: { value: unknown; name: string }) {
         a.href = URL.createObjectURL(
           new Blob([JSON.stringify(value, null, 2)], {
             type: "application/json",
-          }),
+          })
         );
         a.download = name;
         a.click();
@@ -67,7 +68,7 @@ type Props = { node: Block; rt: Runtime; go: (id?: string) => void };
 function Source({ node, rt }: Props) {
   const r = rt.records[node.id];
   const [mode, tab] = useState(
-    node.data.kind === "directory" ? "Directory" : "Paste JSON",
+    node.data.kind === "directory" ? "Directory" : "Paste JSON"
   );
   const [list, update] = useState<{
     configured: boolean;
@@ -99,10 +100,10 @@ function Source({ node, rt }: Props) {
         typeof file === "string"
           ? JSON.stringify(
               await rt.scan.get(
-                "sources/file?path=" + encodeURIComponent(file),
+                "sources/file?path=" + encodeURIComponent(file)
               ),
               null,
-              2,
+              2
             )
           : await file.text();
       if (t === token.current)
@@ -203,7 +204,7 @@ function Source({ node, rt }: Props) {
               <div className="files">
                 {list.files
                   .filter((f) =>
-                    f.path.toLowerCase().includes(filter.toLowerCase()),
+                    f.path.toLowerCase().includes(filter.toLowerCase())
                   )
                   .map((f) => (
                     <div key={f.path} className="source-choice">
@@ -349,12 +350,16 @@ function Server({ rt, node }: Props) {
     [checking, wait] = useState(false);
   const [check, set] = useState<{ data: unknown; result: string }>();
   useEffect(() => {
-    const refresh = () => request("destination")
-      .then((r) => {update(r.connections); warn("")})
-      .catch(() => warn("Cannot load connections"));
+    const refresh = () =>
+      request("destination")
+        .then((r) => {
+          update(r.connections);
+          warn("");
+        })
+        .catch(() => warn("Cannot load connections"));
     void refresh();
-    window.addEventListener("focus",refresh);
-    return () => window.removeEventListener("focus",refresh);
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
   }, []);
   const r = rt.records[node.id];
   const server = servers.find((t) => t.id === (r?.connection ?? "default"));
@@ -490,10 +495,12 @@ function RunSummary({ rt, node, go }: Props) {
 }
 export function Inspector(
   props: Props & {
+    contractFocus?: string;
+    focusContract: (type?: string) => void;
     rename: (name: string) => void;
     remove: () => void;
     nodes: Block[];
-  },
+  }
 ) {
   const { node, rt, go, nodes } = props;
   const {
@@ -504,11 +511,22 @@ export function Inspector(
   const parent = rt.parent(id);
   const input = rt.upstream(id);
   const pkg = rt.context(id);
+  const snapshot =
+    kind === "contract" &&
+    input === undefined &&
+    parent?.data.kind === "summary" &&
+    parent.id === rt.scan.state?.id
+      ? rt.scan.state.report
+      : undefined;
+  const snapshotGroups = useMemo(
+    () => snapshot && snapshotContractGroups(snapshot.files),
+    [snapshot]
+  );
   const pass = useMemo(
     () =>
       r.pass ??
       (kind === "transform" && input !== undefined && inventory(input).fhir),
-    [kind, input, r.pass],
+    [kind, input, r.pass]
   );
   const [error, warn] = useState("");
   const next = nodes.find((n) => rt.parent(n.id)?.id === id);
@@ -633,7 +651,12 @@ export function Inspector(
           </>
         )}
         {kind === "summary" && parent?.data.kind === "directory" && (
-          <Folder rt={rt} source={parent.id} id={id} />
+          <Folder
+            rt={rt}
+            source={parent.id}
+            id={id}
+            focusContract={props.focusContract}
+          />
         )}
         {kind === "summary" &&
           parent?.data.kind === "directory" &&
@@ -685,7 +708,7 @@ export function Inspector(
           </>
         )}
         {(kind === "contract" || kind === "mask") &&
-          (input === undefined ? (
+          (input === undefined && !snapshotGroups?.length && !rt.frozen ? (
             <p>Choose a file and run the preceding blocks first.</p>
           ) : rt.frozen ? (
             <>
@@ -703,10 +726,14 @@ export function Inspector(
           ) : kind === "contract" ? (
             <ContractEditor
               input={input}
+              snapshotGroups={snapshotGroups}
+              initialType={props.contractFocus}
+              onDismiss={() => props.focusContract(undefined)}
               config={r.contract}
               onChange={(contract) => rt.patch(id, { contract })}
               report={r.contractReport}
-              ig={pkg?.bytes ?? r.policy?.packages[0]?.bytes}
+              ig={pkg?.bytes}
+              policy={r.policy}
             />
           ) : (
             <MaskEditor

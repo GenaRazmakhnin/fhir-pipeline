@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { completeness, compare } from "../src/completeness.ts";
+import {
+  completeness,
+  compare,
+  mergeGroups,
+  parentCoverage,
+} from "../src/completeness.ts";
 
 test("FHIR groups include nested resources but not Bundle entry paths or raw values", () => {
   const patient = {
@@ -93,4 +98,64 @@ test("plain JSON comparisons include new and vanished fields with percentage poi
       buckets: [1],
     },
   ]);
+});
+
+test("field quality counts each gap once per record and handles mixed occurrences", () => {
+  const [group] = completeness([
+    {
+      resourceType: "Patient",
+      name: [{ given: [null, null, " ", "secret"] }, { given: [] }],
+    },
+    { resourceType: "Patient", name: [{ given: null, family: "secret" }] },
+    { resourceType: "Patient" },
+  ]);
+  const fields = new Map(group.fields.map((f) => [f.path, f]));
+  const child = fields.get("name.given");
+  assert.deepEqual(child.quality, {
+    observed: ["array", "null"],
+    nulls: 2,
+    blank: 1,
+    emptyArrays: 1,
+  });
+  assert.equal(child.present, 1);
+  assert.deepEqual(parentCoverage("name.given", fields), {
+    parent: "name",
+    total: 2,
+    present: 1,
+    percent: 50,
+  });
+  assert.equal(parentCoverage("name", fields), null);
+  assert.ok(!JSON.stringify(group).includes("secret"));
+  const twice = mergeGroups([group, group])[0].fields.find(
+    (f) => f.path === "name.given",
+  );
+  assert.deepEqual(twice.quality, {
+    observed: ["array", "null"],
+    nulls: 4,
+    blank: 2,
+    emptyArrays: 2,
+  });
+  const old = { ...group, fields: [{ ...child, quality: undefined }] };
+  for (const mixed of [
+    [old, group],
+    [group, old],
+  ]) {
+    assert.equal(
+      mergeGroups(mixed)[0].fields.find((f) => f.path === "name.given").quality,
+      undefined,
+    );
+  }
+});
+
+test("parent coverage respects escaped JSON keys and repeated array items", () => {
+  const fields = new Map([
+    ["v", { present: 5 }],
+    ["v[]", { present: 4 }],
+    ["v[].a\\.b", { present: 3 }],
+    ["v[].a\\.b.c", { present: 0 }],
+    ["v[].a\\.b.c.d", { present: 0 }],
+  ]);
+  assert.equal(parentCoverage("v[].a\\.b", fields).percent, 75);
+  assert.equal(parentCoverage("v[]", fields).percent, 80);
+  assert.equal(parentCoverage("v[].a\\.b.c.d", fields).percent, null);
 });

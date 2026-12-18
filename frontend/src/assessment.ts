@@ -1,4 +1,4 @@
-import { completeness, type Group } from "./completeness.ts";
+import { completeness, QualityCounter, type Group } from "./completeness.ts";
 import { metrics, breakdown } from "./conformance.ts";
 import { validate, type Issue } from "./engine.ts";
 
@@ -52,6 +52,7 @@ function hasType(v: unknown): v is Row {
 
 type Shape = { path: string; types: string[]; present: number; total: number };
 type Profile = {
+  counter: QualityCounter;
   types: Map<string, number>;
   last: number;
   present: number;
@@ -81,17 +82,25 @@ function profile(result: FileReport, items: unknown[], prefix: string) {
       truncated = true;
       return !empty(v);
     }
-    const type = v === null ? "null" : Array.isArray(v) ? "array" : typeof v;
     let field = profiles.get(path);
     if (path && !field) {
       if (profiles.size >= 256) {
         truncated = true;
         return !empty(v);
       }
-      field = { types: new Map(), last: -1, present: 0, buckets: [] };
+      field = {
+        counter: new QualityCounter(),
+        types: new Map(),
+        last: -1,
+        present: 0,
+        buckets: [],
+      };
       profiles.set(path, field);
     }
-    if (field) field.types.set(type, (field.types.get(type) ?? 0) + 1);
+    if (field) {
+      const type = field.counter.observe(v, i);
+      field.types.set(type, (field.types.get(type) ?? 0) + 1);
+    }
     let filled = false;
     if (row(v)) {
       for (const [name, value] of Object.entries(v)) {
@@ -175,6 +184,7 @@ function profile(result: FileReport, items: unknown[], prefix: string) {
     });
     fields.push({
       path: key,
+      quality: f.counter.summary(),
       present: f.present,
       buckets: Array.from(
         { length: Math.ceil(items.length / 500) },
@@ -270,10 +280,10 @@ export async function assessFile(
     !resources.length
       ? "JSON"
       : json.length
-        ? "Mixed"
-        : resources.every((r) => r.resourceType === "Bundle")
-          ? "Bundle"
-          : "FHIR",
+      ? "Mixed"
+      : resources.every((r) => r.resourceType === "Bundle")
+      ? "Bundle"
+      : "FHIR",
   );
   result.records = items.length;
   if (json.length || !items.length) {
@@ -382,10 +392,10 @@ export async function assess(
         ].includes(error)
           ? error
           : skipped
-            ? "Skipped by scan limits"
-            : error === "Invalid JSON"
-              ? error
-              : "Cannot read JSON file",
+          ? "Skipped by scan limits"
+          : error === "Invalid JSON"
+          ? error
+          : "Cannot read JSON file",
       });
       continue;
     }

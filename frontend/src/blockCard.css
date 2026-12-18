@@ -1,0 +1,95 @@
+.studio .stage .card.block-card {
+  padding: 9px 12px 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 23px 1fr 24px;
+  justify-items: stretch;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+  --signal: #b8bdd1;
+}
+.block-card .block-heading,
+.block-card .block-result {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.studio .stage .block-card.card .glyph {
+  width: 23px;
+  height: 23px;
+  border-radius: 6px;
+  margin: 0;
+  flex-shrink: 0;
+}
+.studio .stage .block-card.card .glyph svg {
+  width: 15px;
+  height: 15px;
+}
+.card.block-card strong {
+  font-size: 13px;
+}
+.block-card .block-detail,
+.block-card .block-result span,
+.block-coverage span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.block-card .block-detail {
+  align-self: center;
+  color: #d9ddeb;
+  font-size: 12px;
+}
+.block-card .block-result {
+  border-top: 1px solid #ffffff1c;
+  color: var(--signal);
+  font-size: 11px;
+  font-weight: 550;
+}
+.block-result::before {
+  content: "";
+  background: currentColor;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+.block-result small {
+  margin-left: auto;
+  color: #b0d7ff;
+}
+.studio .stage .block-card.finished {
+  --signal: #85dfc3;
+}
+.studio .stage .block-card.rejected {
+  --signal: #ff9c95;
+}
+.studio .stage .block-card.attention {
+  --signal: #ffcd86;
+}
+.stage .block-card.attention:not(:hover) {
+  border-color: #c79a5b;
+}
+.studio .stage .block-card.executing {
+  --signal: #c8bcff;
+}
+.block-coverage > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 40px 42px;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+  line-height: 16px;
+}
+.block-coverage span:last-child {
+  text-align: right;
+}
+.block-meter {
+  height: 6px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #ffffff20;
+}
+.block-meter > div {
+  height: 100%;
+  background: #abc9fa;
+}

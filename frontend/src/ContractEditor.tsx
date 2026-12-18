@@ -3,6 +3,7 @@ import { LockKeyhole, SlidersHorizontal, X } from "lucide-react";
 import { completeness, type Group } from "./completeness";
 import {
   changeRule,
+  requiredGaps,
   fixed,
   makeRule,
   type Rule,
@@ -14,10 +15,13 @@ import "./contract.css";
 
 type Props = {
   input: unknown;
+  snapshotGroups?: Group[];
+  initialType?: string;
+  onDismiss?: () => void;
   config?: ContractConfig;
   onChange: (c: ContractConfig) => void;
   report?: ContractReport;
-  profiles?: string[];
+  policy?: import("./profileTypes").Policy;
   ig?: Uint8Array;
 };
 type Profile = { url: string; name: string; type: string; required: string[] };
@@ -39,7 +43,7 @@ async function readProfiles(ig: Uint8Array): Promise<Profile[]> {
   }[];
   return resources
     .filter(
-      (r) => r.resourceType === "StructureDefinition" && r.kind === "resource",
+      (r) => r.resourceType === "StructureDefinition" && r.kind === "resource"
     )
     .map((r) => {
       // A minimum under an optional parent does not require that parent.
@@ -52,14 +56,14 @@ async function readProfiles(ig: Uint8Array): Promise<Profile[]> {
               !e.id?.includes(":") &&
               e.path?.startsWith(r.type + ".") &&
               !/^Bundle\.entry(\.|$)/.test(e.path) &&
-              !e.path.includes("["),
+              !e.path.includes("[")
           )
-          .map((e) => e.path.slice(r.type.length + 1)),
+          .map((e) => e.path.slice(r.type.length + 1))
       );
       const required = [...paths].filter((p) =>
         p
           .split(".")
-          .every((_, i, parts) => paths.has(parts.slice(0, i + 1).join("."))),
+          .every((_, i, parts) => paths.has(parts.slice(0, i + 1).join(".")))
       );
       return { name: r.name, type: r.type, url: r.url, required };
     })
@@ -68,9 +72,11 @@ async function readProfiles(ig: Uint8Array): Promise<Profile[]> {
 
 function Editor({
   groups,
+  initialType,
+  snapshotGroups,
   config,
   ig,
-  profiles,
+  policy,
   onChange,
   close,
 }: Omit<Props, "input"> & { groups: Group[]; close: () => void }) {
@@ -81,14 +87,16 @@ function Editor({
         config?.rules.find((r) => r.type === g.type) ?? {
           ...makeRule(g),
           enabled: !config || g.type === "Bundle",
-        },
-    ),
+        }
+    )
   );
   const [index, setIndex] = useState(() =>
     Math.max(
       0,
-      groups.findIndex((g) => g.type !== "Bundle"),
-    ),
+      groups.some((g) => g.type === initialType)
+        ? groups.findIndex((g) => g.type === initialType)
+        : groups.findIndex((g) => g.type !== "Bundle")
+    )
   );
   const [query, setQuery] = useState("");
   const [options, setOptions] = useState<Profile[]>([]);
@@ -107,7 +115,7 @@ function Editor({
       },
       () => {
         if (live) setError(true);
-      },
+      }
     );
     return () => {
       live = false;
@@ -118,17 +126,38 @@ function Editor({
   const update = (next: Rule) =>
     setDraft(draft.map((r, i) => (i === index ? next : r)));
   const fields = new Map(group.fields.map((f) => [f.path, f.present]));
-  const paths = [...new Set([...fields.keys(), ...rule.known, ...rule.pass])]
-    .sort()
-    .filter((path) => path.toLowerCase().includes(query.trim().toLowerCase()));
   const missing = rule.required.reduce(
     (n, path) => n + group.total - (fields.get(path) ?? 0),
-    0,
+    0
   );
-  const choices = options.filter(
-    (p) =>
-      p.type === group.type && (!profiles?.length || profiles.includes(p.url)),
-  );
+  const choices = useMemo(() => {
+    const seen = new Map<string, Profile>();
+    for (const item of [
+      ...options,
+      ...(policy?.packages.flatMap((p) => p.profiles) ?? []),
+      ...(policy?.derived ?? []),
+    ]) {
+      if (item.type !== group.type) continue;
+      const required = item.required.filter(
+        (path) => group.type !== "Bundle" || !/^entry(\.|$)/.test(path)
+      );
+      if (required.length) seen.set(item.url, { ...item, required });
+    }
+    return Array.from(seen.values());
+  }, [options, policy, group.type]);
+  const [preview, compare] = useState("");
+  const profile = choices.find((p) => p.url === preview);
+  const gaps = profile ? requiredGaps(group, profile.required) : [];
+  const paths = [
+    ...new Set([
+      ...fields.keys(),
+      ...rule.known,
+      ...rule.pass,
+      ...(profile?.required ?? []),
+    ]),
+  ]
+    .sort()
+    .filter((path) => path.toLowerCase().includes(query.trim().toLowerCase()));
   const presets: Preset[] = ["All fields", "100% filled", "Above 90%"];
   function save() {
     const rules = draft.map((r, i) => ({
@@ -145,7 +174,7 @@ function Editor({
       rules: [
         ...rules,
         ...(config?.rules ?? []).filter(
-          (r) => !rules.some((d) => r.type === d.type),
+          (r) => !rules.some((d) => r.type === d.type)
         ),
       ],
     });
@@ -160,7 +189,9 @@ function Editor({
       onKeyDown={(e) => e.stopPropagation()}
     >
       <div className="contract-line">
-        <h2>Data contract</h2>
+        <h2>
+          Data contract · {snapshotGroups ? "Snapshot" : "Selected input"}
+        </h2>
         <button aria-label="Close contract" onClick={close}>
           <X size={18} />
         </button>
@@ -173,6 +204,7 @@ function Editor({
               aria-pressed={index === i}
               onClick={() => {
                 setIndex(i);
+                compare("");
                 setQuery("");
               }}
             >
@@ -202,10 +234,17 @@ function Editor({
             )}
           </div>
           {!rule.enabled ? (
-            <p>
-              Exclusion works for array items and collection entries. Excluding
-              a required container or an embedded resource blocks the run.
-            </p>
+            <div className="contract-disabled">
+              <b>{group.type} is outside the current contract</b>
+              <p>
+                Enable “Include type” to review {group.fields.length} observed
+                fields. This only edits the draft.
+              </p>
+              <p>
+                Excluded records are dropped from arrays and collection Bundles.
+                A required container or embedded resource blocks the run.
+              </p>
+            </div>
           ) : (
             <>
               <div className="contract-tools">
@@ -220,23 +259,16 @@ function Editor({
                 ))}
                 {choices.length > 0 && (
                   <select
-                    aria-label="IG required fields"
-                    value=""
-                    onChange={(e) =>
-                      update(
-                        makeRule(
-                          group,
-                          "IG required",
-                          choices[Number(e.target.value)].required,
-                        ),
-                      )
-                    }
+                    aria-label="Compare profile minimums"
+                    value={preview}
+                    onChange={(e) => {
+                      compare(e.target.value);
+                      setQuery("");
+                    }}
                   >
-                    <option disabled value="">
-                      IG required
-                    </option>
-                    {choices.map((p, i) => (
-                      <option key={p.url} value={i}>
+                    <option value="">Compare IG minimums</option>
+                    {choices.map((p) => (
+                      <option key={p.url} value={p.url}>
                         {p.name} · {p.required.length} required
                       </option>
                     ))}
@@ -252,7 +284,7 @@ function Editor({
                   !paths.includes(query.trim()) &&
                   !["resourceType", "entry"].includes(query.trim()) &&
                   /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/.test(
-                    query.trim(),
+                    query.trim()
                   ) && (
                     <button
                       className="minor"
@@ -264,6 +296,40 @@ function Editor({
                     </button>
                   )}
               </div>
+              {profile && (
+                <div className="contract-minimums">
+                  <div>
+                    <b>
+                      {profile.name} · {gaps.length} of{" "}
+                      {profile.required.length} required paths have gaps
+                    </b>
+                    <p>
+                      Compared across all {group.type} records before routing.
+                      Only unconditional minimums are checked.
+                    </p>
+                  </div>
+                  <button
+                    className="minor"
+                    onClick={() =>
+                      update(makeRule(group, "IG required", profile.required))
+                    }
+                  >
+                    Replace selection with minimums
+                  </button>
+                  {!!gaps.length && (
+                    <div className="contract-gap-list">
+                      {gaps.map((gap) => (
+                        <button
+                          key={gap.path}
+                          onClick={() => setQuery(gap.path)}
+                        >
+                          {gap.path} · {gap.missing.toLocaleString()} missing
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {error && <p>Could not read profile rules from the IG.</p>}
               <p>
                 Presets replace this type’s selection. Required paths must
@@ -298,6 +364,11 @@ function Editor({
                         <tr key={path}>
                           <td>
                             <code>{path}</code>{" "}
+                            {profile?.required.includes(path) && (
+                              <small title="Minimum cardinality in the previewed profile">
+                                IG min
+                              </small>
+                            )}{" "}
                             {fixed(group.type, path) ? (
                               <LockKeyhole size={12} />
                             ) : (
@@ -326,8 +397,8 @@ function Editor({
                                       rule,
                                       path,
                                       field,
-                                      e.target.checked,
-                                    ),
+                                      e.target.checked
+                                    )
                                   )
                                 }
                               />
@@ -365,10 +436,22 @@ function Editor({
 }
 export default function ContractEditor(props: Props) {
   const { input, report, config } = props;
-  const [open, setOpen] = useState(false);
-  const groups = useMemo(() => completeness(input, false), [input]);
+  const [open, setOpen] = useState(!!props.initialType);
+  useEffect(() => {
+    if (props.initialType) setOpen(true);
+  }, [props.initialType]);
+  const groups = useMemo(
+    () => props.snapshotGroups ?? completeness(input, false),
+    [input, props.snapshotGroups]
+  );
   return (
     <div className="contract-panel">
+      {props.snapshotGroups && (
+        <p>
+          Based on all analyzed files. Select a file to test routing and run
+          validation.
+        </p>
+      )}
       <h3>
         <SlidersHorizontal size={15} />{" "}
         {config ? "Contract locked" : "All fields pass"}
@@ -393,7 +476,14 @@ export default function ContractEditor(props: Props) {
         {config ? "Edit contract" : "Select fields"}
       </button>
       {open && groups.length > 0 && (
-        <Editor {...props} groups={groups} close={() => setOpen(false)} />
+        <Editor
+          {...props}
+          groups={groups}
+          close={() => {
+            setOpen(false);
+            props.onDismiss?.();
+          }}
+        />
       )}
       {report && (
         <>

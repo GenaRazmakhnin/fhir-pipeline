@@ -56,7 +56,16 @@ export type ProfileIssue = {
   profiles: string[];
   rules: string[];
 };
+export type RoutingCount = {
+  type: string;
+  total: number;
+  matched: number;
+  overlap: number;
+  unmatched: number;
+  overlapRules: string[];
+};
 export type ProfileResult = {
+  routing?: RoutingCount[];
   valid: boolean;
   checked: number;
   baseFailed: number;

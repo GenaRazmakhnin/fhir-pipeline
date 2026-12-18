@@ -1,4 +1,5 @@
 import { useEditorQuery } from "./EditorRoute";
+import { RouteMap } from "./RouteMap";
 import { PathEditor } from "./PathEditor";
 import { resolveConditions } from "./conditions";
 import { useState, useRef, useEffect, useMemo } from "react";
@@ -589,6 +590,7 @@ function Designer({
   const modal = useRef<HTMLDialogElement>(null),
     picker = useRef<HTMLInputElement>(null),
     importer = useRef<HTMLInputElement>(null);
+  const [table, showTable] = useState(false);
   const [draft, set] = useState(policy ?? blank),
     [tab, go] = useState(policy?.rules.length ? 2 : 0),
     [busy, loading] = useState(""),
@@ -708,6 +710,7 @@ function Designer({
   }
   function addRules(rules: Decision[], derived = draft.derived) {
     update({ rules: [...draft.rules, ...rules], derived });
+    showTable(true);
     edit(rules[0].id);
     go(2);
     choose("");
@@ -1106,6 +1109,7 @@ function Designer({
               update={update}
               result={result}
               openRule={(id) => {
+                showTable(true);
                 edit(id);
                 go(2);
               }}
@@ -1113,10 +1117,10 @@ function Designer({
           )}
           {tab === 2 && (
             <>
-              <div className="pe-card">
+              <div className="pe-card pe-controls">
                 <div className="pe-row">
-                  <label className="pe-cell pe-grow">
-                    Specialized profile selection
+                  <label className="pe-choice">
+                    On overlap
                     <select
                       value={draft.mode}
                       onChange={(e) =>
@@ -1138,14 +1142,7 @@ function Designer({
                     />
                     Require a specialized profile
                   </label>
-                </div>
-                <p>
-                  Common profiles always apply when matched. Fallback rules run
-                  if no specific rule matches. Strict selection covers types
-                  with enabled rules.
-                </p>
-                <div className="pe-row">
-                  <span className="pe-grow pe-muted">Base R4 always runs</span>
+                  <span className="pe-grow" />
                   {quick}
                   <button
                     className="minor"
@@ -1155,6 +1152,12 @@ function Designer({
                     {profiles.length ? "New rule" : "Add packages"}
                   </button>
                 </div>
+                <details>
+                  <summary>How selection works · Base R4 always runs</summary>
+                  Common profiles always apply when matched. Fallback rules run
+                  if no specific rule matches. Strict selection covers types
+                  with enabled rules.
+                </details>
               </div>
               {!draft.rules.length && (
                 <div className="pe-empty">
@@ -1168,13 +1171,27 @@ function Designer({
               {!!draft.rules.length && (
                 <>
                   <div className="pe-live" aria-live="polite">
-                    <strong>Decision table</strong>
+                    <div className="pe-map-types">
+                      <button
+                        aria-pressed={!table}
+                        onClick={() => showTable(false)}
+                      >
+                        Routing map
+                      </button>
+                      <button
+                        aria-pressed={table}
+                        onClick={() => showTable(true)}
+                      >
+                        Decision table
+                      </button>
+                    </div>
                     {result ? (
                       <>
                         <span>{result.checked} checked</span>
                         <span>{result.assignments} assigned</span>
                         <span className={result.conflicts ? "pe-invalid" : ""}>
-                          {result.conflicts} conflicts
+                          {result.conflicts}{" "}
+                          {result.conflicts === 1 ? "conflict" : "conflicts"}
                         </span>
                         <span>{result.unmatched} unmatched</span>
                         <span
@@ -1195,260 +1212,285 @@ function Designer({
                       </span>
                     )}
                   </div>
-                  {result?.issues
-                    .filter((x) => x.code === "CONFLICT")
-                    .map((x, i) => (
-                      <div key={i} className="pe-note pe-alert">
-                        {x.count} overlapping ·{" "}
-                        {x.rules
-                          .map(
-                            (id) =>
-                              draft.rules.find((r) => r.id === id)?.label ?? id
-                          )
-                          .join(" + ")}{" "}
-                        · No specialized profile assigned for this overlap.
+                  {!table && (
+                    <RouteMap
+                      draft={draft}
+                      result={result}
+                      disabled={locked}
+                      profiles={profiles}
+                      patch={patchRule}
+                      update={update}
+                      edit={(rule) => {
+                        edit(rule.id);
+                        showTable(true);
+                      }}
+                    />
+                  )}
+                  {table &&
+                    result?.issues
+                      .filter((x) => x.code === "CONFLICT")
+                      .map((x, i) => (
+                        <div key={i} className="pe-note pe-alert">
+                          {x.count} overlapping ·{" "}
+                          {x.rules
+                            .map(
+                              (id) =>
+                                draft.rules.find((r) => r.id === id)?.label ??
+                                id
+                            )
+                            .join(" + ")}{" "}
+                          · No specialized profile assigned for this overlap.
+                        </div>
+                      ))}
+                  {table && (
+                    <div className="pe-decision-grid pe-decision-head">
+                      <span>#</span>
+                      <div style={{ justifyContent: "start" }}>
+                        Target profile
                       </div>
-                    ))}
-                  <div className="pe-decision-grid pe-decision-head">
-                    <span>#</span>
-                    <div style={{ justifyContent: "start" }}>
-                      Target profile
+                      <div style={{ justifyContent: "start" }}>
+                        When · FHIRPath
+                      </div>
+                      <span>Matched</span>
+                      <span>Assigned</span>
+                      <span>Failed</span>
+                      <span>Priority / Edit</span>
                     </div>
-                    <div style={{ justifyContent: "start" }}>
-                      When · FHIRPath
-                    </div>
-                    <span>Matched</span>
-                    <span>Assigned</span>
-                    <span>Failed</span>
-                    <span>Priority / Edit</span>
-                  </div>
+                  )}
                 </>
               )}
-              {draft.rules.map((r, i) => {
-                const stat = result?.routes.find((v) => v.id === r.id);
-                const patch = (v: Partial<Decision>) => patchRule(i, v);
-                return (
-                  <div className="pe-card pe-rule" key={r.id}>
-                    <div className="pe-decision-grid">
-                      <input
-                        type="checkbox"
-                        aria-label={"Enable " + r.label}
-                        checked={r.enabled}
-                        onChange={(e) => patch({ enabled: e.target.checked })}
-                      />
-                      <button
-                        title={r.profile}
-                        aria-expanded={active === r.id}
-                        onClick={() => edit(active === r.id ? "" : r.id)}
-                      >
-                        <b>
-                          {i + 1}. {r.label}
-                        </b>
-                        <small>
-                          {r.type} · {r.group}
-                        </small>
-                      </button>
-                      <button
-                        title={
-                          conditions.find((c) => c.name === r.condition)
-                            ?.expression ?? r.expression
-                        }
-                        onClick={() => edit(active === r.id ? "" : r.id)}
-                      >
-                        <code>
-                          {r.condition ??
-                            (r.expression === "true"
-                              ? "All records"
-                              : r.expression)}
-                        </code>
-                        <small>{r.condition ? "Shared" : "Inline"}</small>
-                      </button>
-                      <span data-label="Match" className="pe-count">
-                        {stat?.matched ?? "—"}
-                      </span>
-                      <span
-                        data-label="Assign"
-                        className={
-                          "pe-count " +
-                          (stat && stat.matched > stat.assigned
-                            ? "pe-skip"
-                            : stat?.assigned
-                            ? "pe-positive"
-                            : "")
-                        }
-                        title={
-                          stat && stat.matched > stat.assigned
-                            ? stat.matched -
-                              stat.assigned +
-                              " skipped by priority or conflict"
-                            : ""
-                        }
-                      >
-                        {stat?.assigned ?? "—"}
-                      </span>
-                      <span
-                        data-label="Fail"
-                        className={
-                          "pe-count " + (stat?.failed ? "pe-negative" : "")
-                        }
-                      >
-                        {stat?.failed ?? "—"}
-                      </span>
-                      <div>
+              {table &&
+                draft.rules.map((r, i) => {
+                  const stat = result?.routes.find((v) => v.id === r.id);
+                  const patch = (v: Partial<Decision>) => patchRule(i, v);
+                  return (
+                    <div className="pe-card pe-rule" key={r.id}>
+                      <div className="pe-decision-grid">
+                        <input
+                          type="checkbox"
+                          aria-label={"Enable " + r.label}
+                          checked={r.enabled}
+                          onChange={(e) => patch({ enabled: e.target.checked })}
+                        />
                         <button
-                          aria-label="Move up"
-                          disabled={i === 0}
-                          onClick={() => move(i, i - 1)}
-                        >
-                          <ArrowUp />
-                        </button>
-                        <button
-                          aria-label="Move down"
-                          disabled={i === draft.rules.length - 1}
-                          onClick={() => move(i, i + 1)}
-                        >
-                          <ArrowDown />
-                        </button>
-                        <button
-                          aria-label={"Delete " + r.label}
-                          onClick={() =>
-                            update({
-                              rules: draft.rules.filter((x) => x !== r),
-                            })
-                          }
-                        >
-                          <Trash2 />
-                        </button>
-                        <button
-                          aria-label={"Edit " + r.label}
+                          title={r.profile}
+                          aria-expanded={active === r.id}
                           onClick={() => edit(active === r.id ? "" : r.id)}
                         >
-                          {active === r.id ? <ChevronUp /> : <ChevronDown />}
+                          <b>
+                            {i + 1}. {r.label}
+                          </b>
+                          <small>
+                            {r.type} · {r.group}
+                          </small>
                         </button>
+                        <button
+                          title={
+                            conditions.find((c) => c.name === r.condition)
+                              ?.expression ?? r.expression
+                          }
+                          onClick={() => edit(active === r.id ? "" : r.id)}
+                        >
+                          <code>
+                            {r.condition ??
+                              (r.expression === "true"
+                                ? "All records"
+                                : r.expression)}
+                          </code>
+                          <small>{r.condition ? "Shared" : "Inline"}</small>
+                        </button>
+                        <span data-label="Match" className="pe-count">
+                          {stat?.matched ?? "—"}
+                        </span>
+                        <span
+                          data-label="Assign"
+                          className={
+                            "pe-count " +
+                            (stat && stat.matched > stat.assigned
+                              ? "pe-skip"
+                              : stat?.assigned
+                              ? "pe-positive"
+                              : "")
+                          }
+                          title={
+                            stat && stat.matched > stat.assigned
+                              ? stat.matched -
+                                stat.assigned +
+                                " skipped by priority or conflict"
+                              : ""
+                          }
+                        >
+                          {stat?.assigned ?? "—"}
+                        </span>
+                        <span
+                          data-label="Fail"
+                          className={
+                            "pe-count " + (stat?.failed ? "pe-negative" : "")
+                          }
+                        >
+                          {stat?.failed ?? "—"}
+                        </span>
+                        <div>
+                          <button
+                            aria-label="Move up"
+                            disabled={i === 0}
+                            onClick={() => move(i, i - 1)}
+                          >
+                            <ArrowUp />
+                          </button>
+                          <button
+                            aria-label="Move down"
+                            disabled={i === draft.rules.length - 1}
+                            onClick={() => move(i, i + 1)}
+                          >
+                            <ArrowDown />
+                          </button>
+                          <button
+                            aria-label={"Delete " + r.label}
+                            onClick={() =>
+                              update({
+                                rules: draft.rules.filter((x) => x !== r),
+                              })
+                            }
+                          >
+                            <Trash2 />
+                          </button>
+                          <button
+                            aria-label={"Edit " + r.label}
+                            onClick={() => edit(active === r.id ? "" : r.id)}
+                          >
+                            {active === r.id ? <ChevronUp /> : <ChevronDown />}
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                    {active === r.id && (
-                      <div className="pe-rule-body">
-                        <div className="pe-grid">
-                          <label className="pe-cell">
-                            Rule name
-                            <input
-                              value={r.label}
-                              onChange={(e) => patch({ label: e.target.value })}
-                            />
-                          </label>
-                          <label className="pe-cell">
-                            Group
-                            <select
-                              value={r.group}
-                              onChange={(e) =>
-                                patch({
-                                  group: e.target.value as Decision["group"],
-                                })
-                              }
-                            >
-                              <option value="common">Common</option>
-                              <option value="specific">Specific</option>
-                              <option value="fallback">Fallback</option>
-                            </select>
-                          </label>
-                          <label className="pe-cell">
-                            Target profile
-                            <select
-                              title={r.profile}
-                              value={r.profile}
-                              onChange={(e) =>
-                                patch({ profile: e.target.value })
-                              }
-                            >
-                              {!known.has(r.profile) && (
-                                <option value={r.profile}>
-                                  Missing profile
-                                </option>
-                              )}
-                              {profiles
-                                .filter((p) => p.type === r.type)
-                                .map((p, j) => (
-                                  <option value={p.url} key={j}>
-                                    {p.name}
+                      {active === r.id && (
+                        <div className="pe-rule-body">
+                          <div className="pe-grid">
+                            <label className="pe-cell">
+                              Rule name
+                              <input
+                                value={r.label}
+                                onChange={(e) =>
+                                  patch({ label: e.target.value })
+                                }
+                              />
+                            </label>
+                            <label className="pe-cell">
+                              Group
+                              <select
+                                value={r.group}
+                                onChange={(e) =>
+                                  patch({
+                                    group: e.target.value as Decision["group"],
+                                  })
+                                }
+                              >
+                                <option value="common">Common</option>
+                                <option value="specific">Specific</option>
+                                <option value="fallback">Fallback</option>
+                              </select>
+                            </label>
+                            <label className="pe-cell">
+                              Target profile
+                              <select
+                                title={r.profile}
+                                value={r.profile}
+                                onChange={(e) =>
+                                  patch({ profile: e.target.value })
+                                }
+                              >
+                                {!known.has(r.profile) && (
+                                  <option value={r.profile}>
+                                    Missing profile
+                                  </option>
+                                )}
+                                {profiles
+                                  .filter((p) => p.type === r.type)
+                                  .map((p, j) => (
+                                    <option value={p.url} key={j}>
+                                      {p.name}
+                                    </option>
+                                  ))}
+                              </select>
+                            </label>
+                          </div>
+                          <div className="pe-row">
+                            <label className="pe-cell pe-grow">
+                              Condition
+                              <select
+                                value={r.condition ?? ""}
+                                onChange={(e) => {
+                                  const c = conditions.find(
+                                    (c) => c.name === e.target.value
+                                  );
+                                  patch({
+                                    condition: c?.name,
+                                    expression: c?.expression ?? r.expression,
+                                  });
+                                }}
+                              >
+                                <option value="">Inline FHIRPath</option>
+                                {conditions.map((c, k) => (
+                                  <option key={k} value={c.name}>
+                                    {c.name}
                                   </option>
                                 ))}
-                            </select>
-                          </label>
-                        </div>
-                        <div className="pe-row">
-                          <label className="pe-cell pe-grow">
-                            Condition
-                            <select
-                              value={r.condition ?? ""}
-                              onChange={(e) => {
-                                const c = conditions.find(
-                                  (c) => c.name === e.target.value
-                                );
-                                patch({
-                                  condition: c?.name,
-                                  expression: c?.expression ?? r.expression,
-                                });
-                              }}
-                            >
-                              <option value="">Inline FHIRPath</option>
-                              {conditions.map((c, k) => (
-                                <option key={k} value={c.name}>
-                                  {c.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <button className="minor" onClick={() => go(4)}>
-                            Condition library
-                          </button>
-                          {!r.condition && (
-                            <button
-                              className="minor"
-                              disabled={!r.expression.trim()}
-                              onClick={() => {
-                                let n = conditions.length + 1;
-                                while (
-                                  conditions.some(
-                                    (c) => c.name === "Condition" + n
-                                  )
-                                )
-                                  n++;
-                                const name = "Condition" + n;
-                                update({
-                                  conditions: [
-                                    ...conditions,
-                                    { name, expression: r.expression },
-                                  ],
-                                  rules: draft.rules.map((x) =>
-                                    x === r ? { ...r, condition: name } : x
-                                  ),
-                                });
-                                go(4);
-                              }}
-                            >
-                              Save as condition
+                              </select>
+                            </label>
+                            <button className="minor" onClick={() => go(4)}>
+                              Condition library
                             </button>
-                          )}
-                        </div>
-                        {r.condition ? (
-                          <div className="pe-note">
-                            <code>
-                              {
-                                conditions.find((c) => c.name === r.condition)
-                                  ?.expression
-                              }
-                            </code>
+                            {!r.condition && (
+                              <button
+                                className="minor"
+                                disabled={!r.expression.trim()}
+                                onClick={() => {
+                                  let n = conditions.length + 1;
+                                  while (
+                                    conditions.some(
+                                      (c) => c.name === "Condition" + n
+                                    )
+                                  )
+                                    n++;
+                                  const name = "Condition" + n;
+                                  update({
+                                    conditions: [
+                                      ...conditions,
+                                      { name, expression: r.expression },
+                                    ],
+                                    rules: draft.rules.map((x) =>
+                                      x === r ? { ...r, condition: name } : x
+                                    ),
+                                  });
+                                  go(4);
+                                }}
+                              >
+                                Save as condition
+                              </button>
+                            )}
                           </div>
-                        ) : (
-                          <Condition disabled={locked} rule={r} patch={patch} />
-                        )}
-                        <code>{r.profile}</code>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                          {r.condition ? (
+                            <div className="pe-note">
+                              <code>
+                                {
+                                  conditions.find((c) => c.name === r.condition)
+                                    ?.expression
+                                }
+                              </code>
+                            </div>
+                          ) : (
+                            <Condition
+                              disabled={locked}
+                              rule={r}
+                              patch={patch}
+                            />
+                          )}
+                          <code>{r.profile}</code>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
             </>
           )}
         </fieldset>
@@ -1489,6 +1531,7 @@ function Designer({
                     key={route.id}
                     className="pe-trace"
                     onClick={() => {
+                      showTable(true);
                       edit(route.id);
                       go(2);
                     }}

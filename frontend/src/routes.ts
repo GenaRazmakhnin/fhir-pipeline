@@ -55,3 +55,20 @@ export function projectLink(
   else if (tab !== "Overview") params.set("tab", tab.toLowerCase());
   return "?" + params;
 }
+
+// No file index means the contract is based on aggregate counts from this run.
+export function contractLink(
+  project: string,
+  run: number,
+  type: string,
+  file?: number
+) {
+  const query = new URLSearchParams({
+    project,
+    run: String(run),
+    editor: "",
+    contractType: type,
+  });
+  if (file !== undefined) query.set("file", String(file));
+  return "?" + query;
+}

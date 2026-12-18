@@ -204,12 +204,17 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   const [editing, edit] = useState<string | undefined>(
     profiles
       ? "contract"
-      : workspace && params.has("file") && !params.has("finding")
+      : workspace &&
+        (params.has("file") || params.has("contractType")) &&
+        !params.has("finding")
       ? workspace.graph.nodes.find((n) => n.data.kind === "contract")?.id ??
         "summary"
       : sources
       ? "summary"
       : undefined
+  );
+  const [contractFocus, focusContract] = useState(
+    params.get("contractType") ?? undefined
   );
   const flow = useReactFlow<Block, Edge>();
   const canvas = useRef<HTMLElement>(null);
@@ -224,6 +229,21 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
     if (workspace.report && summary)
       rt.scan.loadReport(summary.id, workspace.report);
   }, [workspace]);
+  // Returning to an already mounted editor from the report keeps unsaved edits.
+  useEffect(() => {
+    if (
+      !workspace ||
+      workspace.frozen ||
+      !foreground ||
+      !route.state?.openContract
+    )
+      return;
+    const target = nodes.find((n) => n.data.kind === "contract");
+    if (target) {
+      focusContract(params.get("contractType") ?? undefined);
+      edit(target.id);
+    }
+  }, [route.key, workspace]);
   // Compare on navigation only. Packing large IG archives on every keystroke is expensive.
   const checkpoint = useRef<{
     layout: string;
@@ -777,6 +797,8 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
         {active && (
           <Inspector
             key={active.id}
+            contractFocus={contractFocus}
+            focusContract={focusContract}
             node={active}
             nodes={nodes}
             rt={rt}

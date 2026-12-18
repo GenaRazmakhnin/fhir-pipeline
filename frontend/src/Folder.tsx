@@ -1,4 +1,4 @@
-import { CompletenessBoard } from "./CompletenessBoard";
+import { CompletenessBoard, SnapshotBoard } from "./CompletenessBoard";
 import { useEditorQuery } from "./EditorRoute";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { useEffect, useRef, useState } from "react";
@@ -6,7 +6,7 @@ import { ArrowUpRight, Download, ScanSearch, X, Maximize2 } from "lucide-react";
 import type { Runtime } from "./runtime";
 import { request } from "./inventory";
 import { fileFormat, type Assessment, type FileReport } from "./assessment";
-import { CoverageButton } from "./Heatmap";
+
 import fontURL from "dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url";
 import "./folder.css";
 
@@ -336,11 +336,14 @@ export function Folder({
   rt,
   source,
   id,
+  focusContract,
 }: {
+  focusContract: (type?: string) => void;
   rt: Runtime;
   source: string;
   id: string;
 }) {
+  const [showBoard, board] = useState(false);
   const scan = rt.scan.state?.id === id ? rt.scan.state : undefined;
   const [focus, set] = useState<string>();
   const [proposal, receive] = useState<{ file: string; time: string } | null>(
@@ -474,8 +477,35 @@ export function Folder({
             {files.filter((f) => f.problem).length} unchecked ·{" "}
             {files.filter((f) => f.kind === "JSON").length} non-FHIR
           </p>
-          {report && !rt.scan.folder && (
-            <CoverageButton label="Directory heatmap" />
+          {report && files.some((f) => f.groups.length) && (
+            <button className="minor" onClick={() => board(true)}>
+              Field completeness →
+            </button>
+          )}
+          {showBoard && report && (
+            <SnapshotBoard
+              files={report.files}
+              initial=""
+              close={() => board(false)}
+              onContract={
+                target && !rt.busy && !rt.frozen
+                  ? async (type, file) => {
+                      const input = file
+                        ? await rt.scan.get(
+                            "sources/file?path=" + encodeURIComponent(file.path)
+                          )
+                        : undefined;
+                      rt.patch(source, {
+                        input,
+                        name: file?.path,
+                        status: file?.path,
+                      });
+                      focusContract(type);
+                      rt.edit(target.id);
+                    }
+                  : undefined
+              }
+            />
           )}
           <h3>Files · priority order</h3>
           {files.map((f) => (

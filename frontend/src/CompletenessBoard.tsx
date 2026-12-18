@@ -1,6 +1,11 @@
 import { useState, useRef, useEffect, useMemo } from "react";
 import { X, Search, ChevronDown, ChevronRight } from "lucide-react";
-import { mergeGroups, compare, type Group } from "./completeness";
+import {
+  mergeGroups,
+  compare,
+  parentCoverage,
+  type Group,
+} from "./completeness";
 import type { FileReport } from "./assessment";
 import "./board.css";
 
@@ -79,13 +84,14 @@ export function CompletenessBoard({
       (f) => f.path.replaceAll("[]", "") === key || f.path === path
     ) ?? [];
   const hint = current.type.startsWith("JSON") ? undefined : typeHint(path);
-  const type =
-    fields.get(path)?.schemaType ??
-    file?.shapes
-      ?.find(
-        (s) => s.path === path || s.path === current.type.slice(7) + "." + path
-      )
-      ?.types.join(" / ");
+  const expected = fields.get(path)?.schemaType;
+  const quality = fields.get(path)?.quality;
+  const parent = parentCoverage(path, fields);
+  const observed =
+    quality?.observed ??
+    file?.shapes?.find(
+      (s) => s.path === path || s.path === current.type.slice(7) + "." + path
+    )?.types;
   const counts = selected?.buckets ?? [];
   return (
     <div className="cb">
@@ -219,13 +225,58 @@ export function CompletenessBoard({
                   <strong>{delta(selected.delta)}</strong>
                 </div>
               )}
-              {(type || hint) && (
+              {parent && (
                 <div className="cb-detail">
-                  <span>{type ? "Field type" : "Expected format"}</span>
-                  {type && <strong>{type}</strong>}
-                  {hint && <div>{hint}</div>}
+                  <span>When {parent.parent} is filled</span>
+                  <strong>
+                    {parent.percent === null
+                      ? "No filled parents"
+                      : percent(parent.percent) +
+                        " · " +
+                        num(parent.present) +
+                        " of " +
+                        num(parent.total)}
+                  </strong>
                 </div>
               )}
+              {quality && (
+                <div className="cb-detail">
+                  <span>Records containing</span>
+                  <div className="cb-gaps">
+                    <div>
+                      Null<strong>{num(quality.nulls)}</strong>
+                    </div>
+                    <div>
+                      Blank<strong>{num(quality.blank)}</strong>
+                    </div>
+                    <div>
+                      Empty []<strong>{num(quality.emptyArrays)}</strong>
+                    </div>
+                  </div>
+                  {!!(quality.nulls + quality.blank + quality.emptyArrays) && (
+                    <div>
+                      Repeated fields can contain both filled and empty values.
+                    </div>
+                  )}
+                </div>
+              )}
+              {expected || observed?.length || hint ? (
+                <div className="cb-detail">
+                  {expected && (
+                    <>
+                      <span>Expected · FHIR R4</span>
+                      <strong>{expected}</strong>
+                    </>
+                  )}
+                  {!!observed?.length && (
+                    <>
+                      <span>Observed · JSON</span>
+                      <strong>{observed.join(" / ")}</strong>
+                    </>
+                  )}
+                  {hint && <div>{hint}</div>}
+                </div>
+              ) : null}
               {issues.map((x, i) => (
                 <div key={i} className="cb-detail cb-issue">
                   <strong>
@@ -278,11 +329,13 @@ export function SnapshotBoard({
   files,
   previous,
   initial,
+  onContract,
   close,
 }: {
   files: FileReport[];
   previous?: FileReport[];
   initial: string;
+  onContract?: (type: string, file?: FileReport) => void | Promise<void>;
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -291,6 +344,8 @@ export function SnapshotBoard({
     d.showModal();
     return () => d.close();
   }, []);
+  const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [type, choose] = useState(initial);
   const [file, pick] = useState("");
   const [diff, setDiff] = useState(false);
@@ -359,6 +414,37 @@ export function SnapshotBoard({
           </label>
         )}
         {diff && !baseline && <span>No matching baseline</span>}
+        {failed && (
+          <span role="alert">File unavailable or changed. Analyze again.</span>
+        )}
+        {onContract &&
+          !currentFile &&
+          groups.some((g) => g.type.startsWith("JSON · ")) && (
+            <span>Select one file to configure nested JSON.</span>
+          )}
+        {onContract && current && (
+          <button
+            className="primary cb-contract"
+            disabled={
+              opening ||
+              (!currentFile && groups.some((g) => g.type.startsWith("JSON · ")))
+            }
+            onClick={async () => {
+              setFailed(false);
+              setOpening(true);
+              try {
+                await onContract(current.type, currentFile);
+              } catch {
+                setFailed(true);
+              } finally {
+                setOpening(false);
+              }
+            }}
+          >
+            {currentFile ? "Open file in contract" : "Build snapshot contract"}{" "}
+            →
+          </button>
+        )}
       </div>
       {current && (
         <CompletenessBoard

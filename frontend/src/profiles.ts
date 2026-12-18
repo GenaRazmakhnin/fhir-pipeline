@@ -8,6 +8,7 @@ import type {
   ProfileIssue,
   ProfileResult,
   RouteStat,
+  RoutingCount,
 } from "./profileTypes.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
@@ -402,9 +403,18 @@ export async function checkProfiles(
   }
   try {
     const active = routes.filter((r) => r.enabled);
+    const groups = new Map<string, RoutingCount>();
+    for (const rule of active) {
+      groups.set(rule.type, {
+        type: rule.type, total: 0, matched: 0, overlap: 0, unmatched: 0, overlapRules: [],
+      });
+    }
+    result.routing = [...groups.values()];
     for (const row of rows) {
+      const group = groups.get(row.resource.resourceType);
+      if (!group) continue;
+      group.total++;
       const rules = active.filter((r) => r.type === row.resource.resourceType);
-      if (!rules.length) continue;
       const hit: RouteStat[] = [];
       for (const r of rules) {
         if (r.group !== "fallback" && (await matches(ctx, r, row.resource))) {
@@ -422,7 +432,16 @@ export async function checkProfiles(
           }
         }
       }
+      // Count each resource once, before applying the overlap policy.
+      if (candidates.length) group.matched++;
+      if (candidates.length > 1) {
+        group.overlap++;
+        for (const rule of candidates) {
+          if (!group.overlapRules.includes(rule.id)) group.overlapRules.push(rule.id);
+        }
+      }
       if (!candidates.length) {
+        group.unmatched++;
         result.unmatched++;
         record(
           row,

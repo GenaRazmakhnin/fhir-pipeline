@@ -1,4 +1,41 @@
+type Quality = {
+  nulls: number;
+  blank: number;
+  emptyArrays: number;
+  observed: string[];
+};
+
+export class QualityCounter {
+  private observed = new Set<string>();
+  private totals = { nulls: 0, blank: 0, emptyArrays: 0 };
+  private last = { nulls: -1, blank: -1, emptyArrays: -1 };
+
+  observe(value: unknown, index: number, arrayItem = false) {
+    const type =
+      value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+    if (!arrayItem) this.observed.add(type);
+    const gap =
+      value === null
+        ? "nulls"
+        : typeof value === "string" && !value.trim()
+        ? "blank"
+        : Array.isArray(value) && !value.length
+        ? "emptyArrays"
+        : null;
+    if (gap && this.last[gap] !== index) {
+      this.last[gap] = index;
+      this.totals[gap]++;
+    }
+    return type;
+  }
+
+  summary(): Quality {
+    return { ...this.totals, observed: Array.from(this.observed).sort() };
+  }
+}
+
 type Field = {
+  quality?: Quality;
   schemaType?: string | null;
   path: string;
   present: number;
@@ -12,7 +49,7 @@ export type Group = {
 };
 type Accumulator = {
   total: number;
-  fields: Map<string, Field & { last: number }>;
+  fields: Map<string, Field & { last: number; counter: QualityCounter }>;
 };
 
 const bucketSize = 500;
@@ -73,17 +110,28 @@ function add(
   const { fields } = group;
   if (seed && !group.total && type === "Patient") {
     for (const path of patientFields)
-      fields.set(path, { path, present: 0, last: 0, buckets: [] });
+      fields.set(path, {
+        path,
+        present: 0,
+        last: 0,
+        buckets: [],
+        counter: new QualityCounter(),
+      });
   }
   const record = ++group.total;
   const bucket = Math.floor((record - 1) / bucketSize);
 
-  function visit(value: unknown, path: string, depth: number): boolean {
+  function visit(
+    value: unknown,
+    path: string,
+    depth: number,
+    arrayItem = false
+  ): boolean {
     if (depth > 128 || !fits(path)) return false;
     let present = false;
     if (Array.isArray(value)) {
       for (const item of value)
-        if (visit(item, path, depth + 1)) present = true;
+        if (visit(item, path, depth + 1, true)) present = true;
     } else if (value !== null && typeof value === "object") {
       for (const [key, item] of Object.entries(value)) {
         if (visit(item, path + "." + key, depth + 1)) present = true;
@@ -96,9 +144,16 @@ function add(
     }
     let field = fields.get(path);
     if (!field && fields.size < 256) {
-      field = { path, present: 0, last: 0, buckets: [] };
+      field = {
+        path,
+        present: 0,
+        last: 0,
+        buckets: [],
+        counter: new QualityCounter(),
+      };
       fields.set(path, field);
     }
+    field?.counter.observe(value, record, arrayItem);
     if (field && present && field.last !== record) {
       field.last = record;
       field.present++;
@@ -158,9 +213,10 @@ export function completeness(value: unknown, seed = true): Group[] {
       total,
       bucketSize,
       fields: [...fields.keys()].sort().map((path) => {
-        const { present, buckets } = fields.get(path)!;
+        const { present, buckets, counter } = fields.get(path)!;
         return {
           path,
+          quality: counter.summary(),
           present,
           buckets: Array.from({ length }, (_, i) => buckets[i] ?? 0),
         };
@@ -210,7 +266,22 @@ export function mergeGroups(groups: Group[]): Group[] {
     group.total += item.total;
     for (const field of item.fields) {
       const previous = group.fields.get(field.path);
+      const a = previous?.quality;
+      const b = field.quality;
+      // Older snapshots have no gap counters. Never present a partial
+      // count as an aggregate for a path with missing measurements.
+      const quality = !previous
+        ? b
+        : a && b
+        ? {
+            nulls: a.nulls + b.nulls,
+            blank: a.blank + b.blank,
+            emptyArrays: a.emptyArrays + b.emptyArrays,
+            observed: [...new Set([...a.observed, ...b.observed])].sort(),
+          }
+        : undefined;
       group.fields.set(field.path, {
+        quality,
         path: field.path,
         present: (previous?.present ?? 0) + field.present,
         schemaType: field.schemaType ?? previous?.schemaType,
@@ -225,4 +296,27 @@ export function mergeGroups(groups: Group[]): Group[] {
     bucketSize: Math.max(1, g.total),
     fields: Array.from(g.fields.values()),
   })).sort((a, b) => b.total - a.total);
+}
+
+// A parent is filled when at least one of its descendants is populated.
+// Repeated elements still contribute at most one record to the denominator.
+export function parentCoverage(path: string, fields: Map<string, Field>) {
+  // In arbitrary JSON, dots in field names are escaped and array elements
+  // have a distinct [] path. FHIR paths omit the array suffix.
+  let parent = "";
+  for (let i = 0; i < path.length; i++) {
+    if (path[i] === "\\") i++;
+    else if (path[i] === "." || path.startsWith("[]", i))
+      parent = path.slice(0, i);
+  }
+  const total = parent ? fields.get(parent)?.present : undefined;
+  const present = fields.get(path)?.present;
+  if (total === undefined || present === undefined || present > total)
+    return null;
+  return {
+    parent,
+    total,
+    present,
+    percent: total ? (100 * present) / total : null,
+  };
 }

@@ -296,3 +296,20 @@
 .cb-modal .switches input {accent-color: #5546c9}
 .cb-modal .cb-grid {min-height:0}
 .cb-modal .cb-detail {white-space:normal}
+.cb-gaps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0;
+}
+.cb-gaps > div {
+  background: #1d3457;
+  border-radius: 4px;
+  text-align: center;
+  padding: 4px;
+  font-size: 11px;
+}
+.cb .cb-gaps strong {
+  display: block;
+  margin: 0;
+}

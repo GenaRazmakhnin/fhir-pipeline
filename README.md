@@ -74,6 +74,14 @@ The analyzer reports field coverage, observed types, empty rows, duplicate rows 
 
 Select a file or **Report** to search fields and compare coverage across files. **PDF** exports the snapshot. With the server running, `npm run assess` generates `output/pdf/source-quality.pdf` using the same code. Neither path requires an agent or a mapping. Filenames and field names are visible in reports, so keep sensitive data out of names and keys.
 
+## From a project scan to a contract
+
+Open **Overview → Resources by type** and select a type. The same board is available from **Analyze source → Field completeness** in the graph. The board shows aggregate counts and can compare against the previous scan from Overview. A repeated path counts at most once per record for each measure. A record with one blank and one filled repetition contributes to both measures. Older scans may lack the null, blank and empty-array breakdown. Run a new scan to populate it.
+
+Use **Build snapshot contract** to review field rules across the analyzed files, or choose one file first to run FHIRPath decisions on its actual records. Nested JSON tables need a single file. Existing exclusions stay in effect until explicitly changed. Compare a profile's unconditional minimums before replacing the field selection. This comparison covers the whole type, before conditional routing, and does not establish conformance. Locking fields edits the draft. **Save version** persists the workflow.
+
+In the [live US Core example](http://127.0.0.1:5173/?profiles&live), open **Decisions → Routing map** to review overlapping rules. The counts include fallback matches when no specific profile matched and exclude common profiles. The overlap count is measured before applying the tie-breaking policy. Select a condition to edit it. Shared conditions affect all linked rules. For inputs above 200 resources use **Simulate** to refresh the counts.
+
 ## Profile decisions in Data contract
 
 Open [the US Core demo](http://127.0.0.1:5173/?profiles) or [a valid control](http://127.0.0.1:5173/?profiles=valid). These shortcuts use the starter graph, the bundled US Core 6.1.0 archive, and the synthetic JSON files in examples/sources. Set FHIR_SOURCE_DIR accordingly. The failing collection has five Observations plus the Bundle. Expect 6 base checks, 8 profile checks, 2 resources failing profile checks, 1 ambiguity and 1 missing specialized assignment. See **Validate → Profile report** for provenance, rules and a PDF.

@@ -93,3 +93,33 @@ test("requiring a previously excluded object restores its known descendants", ()
   assert.deepEqual(result.output, input);
   assert.equal(result.report.violations, 1);
 });
+
+test("snapshot contracts include observed keys, preserve explicit nulls, and exclude unobserved R4 seeds", async () => {
+  const { snapshotContractGroups, requiredGaps } = await import(
+    "../src/contract.ts"
+  );
+  const input = [
+    { resourceType: "Patient", name: [{ given: ["private"] }], gender: null },
+    { resourceType: "Patient", name: [{ family: "private" }] },
+  ];
+  const [group] = snapshotContractGroups([
+    ...input.map((row) => ({ groups: completeness(row) })),
+    { problem: "Skipped", groups: completeness(input) },
+  ]);
+  assert.equal(group.total, 2);
+  const rule = makeRule(group);
+  assert.ok(rule.pass.includes("gender"));
+  assert.ok(!rule.pass.includes("birthDate"));
+  assert.ok(!JSON.stringify(rule).includes("private"));
+  assert.deepEqual(
+    requiredGaps(group, ["name", "name.given", "birthDate", "birthDate"]),
+    [
+      { path: "birthDate", missing: 2 },
+      { path: "name.given", missing: 1 },
+    ],
+  );
+  assert.equal(
+    snapshotContractGroups([{ groups: [{ ...group, type: "JSON · orders" }] }]),
+    undefined,
+  );
+});

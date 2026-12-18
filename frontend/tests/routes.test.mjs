@@ -52,3 +52,16 @@ test("bookmarks and legacy demo entry points keep their route", () => {
   for (const view of ["", "?mcp", "?settings", "?project=p&tab=runs"])
     assert.equal(editorRoute(view), null);
 });
+
+test("contract links preserve exact snapshot, type and optional first file", async () => {
+  const { contractLink } = await import("../src/routes.ts");
+  for (const file of [undefined, 0, 6]) {
+    const q = new URLSearchParams(
+      editorRoute(contractLink("p", 27, "Observation", file))
+    );
+    assert.equal(q.get("project"), "p");
+    assert.equal(q.get("run"), "27");
+    assert.equal(q.get("contractType"), "Observation");
+    assert.equal(q.get("file"), file === undefined ? null : String(file));
+  }
+});

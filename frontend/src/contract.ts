@@ -1,4 +1,4 @@
-import { completeness, type Group } from "./completeness.ts";
+import { completeness, mergeGroups, type Group } from "./completeness.ts";
 
 export function createContract(input: unknown): ContractConfig {
   return { rules: completeness(input, false).map((group) => makeRule(group)) };
@@ -229,4 +229,29 @@ export function applyContract(
   const output = root(input);
   report.details = [...details.values()];
   return { output, report };
+}
+
+// The zero-coverage R4 seed is for visualization only. Adding every seeded path
+// here would silently allow future fields that the source never supplied.
+export function snapshotContractGroups(
+  files: { problem?: string; groups: Group[] }[],
+) {
+  const groups = mergeGroups(
+    files.filter((f) => !f.problem).flatMap((f) => f.groups),
+  );
+  if (groups.some((g) => g.type.startsWith("JSON · "))) return undefined;
+  return groups.map((g) => ({
+    ...g,
+    fields: g.fields.filter(
+      (f) => f.present > 0 || !!f.quality?.observed.length,
+    ),
+  }));
+}
+
+export function requiredGaps(group: Group, required: string[]) {
+  const counts = new Map(group.fields.map((f) => [f.path, f.present]));
+  return [...new Set(required)]
+    .map((path) => ({ path, missing: group.total - (counts.get(path) ?? 0) }))
+    .filter((f) => f.missing > 0)
+    .sort((a, b) => b.missing - a.missing);
 }
