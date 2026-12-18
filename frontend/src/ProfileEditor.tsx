@@ -1,3 +1,4 @@
+import { ValidationReview } from "./ValidationReview";
 import { ContractBoard } from "./ContractBoard";
 import ContractEditor from "./ContractEditor";
 import { DependencyPicker } from "./ProfileSummary";
@@ -617,7 +618,13 @@ export function ProfileEditor({
   const importer = useRef<HTMLInputElement>(null);
   const [table, showTable] = useState(false);
   const [draft, set] = useState(policy ?? blank),
-    [tab, go] = useState(initialType && groups.length ? 6 : 5),
+    [tab, go] = useState(
+      initialType && groups.length
+        ? 6
+        : q.has("profiles") && q.has("results")
+        ? 3
+        : 5
+    ),
     [busy, loading] = useState(""),
     [error, warn] = useState(""),
     [type, filter] = useState(""),
@@ -777,10 +784,10 @@ export function ProfileEditor({
   }, [input]);
   useEffect(() => {
     if (
-      (tab !== 2 && tab !== 4 && tab !== 5) ||
+      (tab !== 2 && tab !== 4 && tab !== 5 && tab !== 3) ||
       input == null ||
       !auto ||
-      !draft.rules.length ||
+      (!draft.rules.length && tab !== 3) ||
       issue ||
       result ||
       busy
@@ -1588,31 +1595,15 @@ export function ProfileEditor({
         {tab === 3 &&
           (result ? (
             <>
-              <div className="pe-grid">
-                {(
-                  [
-                    ["R4 failures", result.baseFailed],
-                    ["Profile failures", result.profileFailed],
-                    ["Assignments", result.assignments],
-                    ["Conflicts", result.conflicts],
-                    ["Unmatched", result.unmatched],
-                  ] as const
-                ).map(([title, value]) => (
-                  <div key={title} className="pe-kpi">
-                    <small>{title}</small>
-                    <strong
-                      className={
-                        value && title !== "Assignments" ? "pe-invalid" : ""
-                      }
-                    >
-                      {value.toLocaleString()}
-                    </strong>
-                  </div>
-                ))}
-              </div>
+              <ValidationReview result={result} edit={() => go(5)} />
               <ProfileReport result={result} />
-              <div className="pe-card">
-                <h3>Decision trace</h3>
+              <details className="vr-extra">
+                <summary>
+                  Decision trace · {result.assignments} assignments ·{" "}
+                  {result.conflicts}{" "}
+                  {result.conflicts === 1 ? "conflict" : "conflicts"} ·{" "}
+                  {result.unmatched} unmatched
+                </summary>
                 <p>
                   Select a rule to inspect the expression. Matched resources may
                   be unassigned due to priority or conflicts.
@@ -1643,7 +1634,7 @@ export function ProfileEditor({
                 {!result.routes.length && (
                   <p>Base R4 only. Add rules to test profile assignments.</p>
                 )}
-              </div>
+              </details>
               {result.warnings.map((w, i) => (
                 <div className="pe-note pe-alert" key={i}>
                   {w}

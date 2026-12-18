@@ -64,7 +64,16 @@ export type RoutingCount = {
   unmatched: number;
   overlapRules: string[];
 };
+export type ValidationBlock = {
+  title: string;
+  kind: "base" | "guide" | "routing";
+  resources: { type: string; checked: number; failed: number }[];
+  checked: number;
+  failed: number;
+  issues: ProfileIssue[];
+};
 export type ProfileResult = {
+  blocks?: ValidationBlock[];
   routing?: RoutingCount[];
   valid: boolean;
   checked: number;

@@ -63,6 +63,8 @@ The local stdio MCP also exposes two confirmation-based tools without browser pa
 
 On the API host open [Manage FHIR servers](http://127.0.0.1:5173/?settings) and enter the operator key from `.pipeline-studio/settings.key`. Added connections are stored in SQLite. Use HTTPS for remote hosts. Localhost also accepts HTTP. Creation is opt-in and allows network clients to request writes. Validation sends the resource to the selected server. Metadata checks do not send resource data.
 
+Use **Add FHIR server** for each named endpoint. **Basic · username and password** keeps credentials in API memory only. After an API restart choose **Set credentials** on the server. SQLite stores connection metadata. Choose the target by name in each FHIR Server block and save the workflow version to retain its ID. The separate OctoFHIR sandbox action remains sandbox-only.
+
 For a unique credential prefix such as TEST, provide `FHIR_AUTH_TEST_TOKEN` for Bearer, `FHIR_AUTH_TEST_USERNAME` and `FHIR_AUTH_TEST_PASSWORD` for Basic, or `FHIR_AUTH_TEST_CLIENT_ID` and `FHIR_AUTH_TEST_CLIENT_SECRET` for Aidbox client credentials. Aidbox uses a base ending in /fhir and an /auth/token endpoint at the origin. Restart the API after changing environment variables.
 
 [Settings](http://127.0.0.1:5173/?settings) lists API-configured targets and tests metadata access. Set `FHIR_SERVER_URL` for the default target. For Aidbox, configure `AIDBOX_FHIR_URL` ending in /fhir and either `AIDBOX_TOKEN` or `AIDBOX_CLIENT_ID` with `AIDBOX_CLIENT_SECRET` on the API host. Restart the API after changes. Select a target in the FHIR Server block. Remote validation sends the resource after confirmation. Aidbox creation is disabled unless `AIDBOX_ALLOW_WRITE=true`. Do not expose this unauthenticated API to untrusted clients.
@@ -97,6 +99,8 @@ Open **Mask fields → Privacy preview** to try a policy on invented examples. T
 **Validation matrix** is available on the project report, in Analyze source and after Validate. Select a cell to inspect grouped paths, counts and suggested remedies. Categories are inferred from diagnostic codes and messages. Counts are findings, so a single record can contribute several. The snapshot also reports distinct resources with errors.
 
 ## Profile decisions in Data contract
+
+[Open the validation breakdown](http://127.0.0.1:5173/?profiles&contract&results) on synthetic observations. **Results** separates R4, each assigned guide, local profiles and profile selection. A checked resource counts once per block, even if multiple profiles in that guide reject it. Counts across blocks can overlap. In **Validation matrix**, choose **Review errors** for a structural comparison without source values.
 
 [Open the contract editor on synthetic Observations](http://127.0.0.1:5173/?profiles&contract). In **Profiles**, review highlighted overlaps, edit FHIRPath conditions and use **Skip** or **Put back** to compare assignments. **On overlap** applies across the contract. **Fields** controls what passes downstream. **Results** shows the rule test. **Save contract** applies both tabs to the block. Use **Save version** in a project to persist the workflow.
 

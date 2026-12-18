@@ -1,3 +1,4 @@
+import { validationBlocks } from "./validationBlocks.ts";
 import { resolveConditions } from "./conditions.ts";
 import { derivedDefinition } from "./exportDerived.ts";
 import type {
@@ -326,6 +327,8 @@ export async function checkProfiles(
     routes,
     issues: [],
   };
+  const blocks = validationBlocks(policy);
+  for (const row of rows) blocks.base.check(safeType(row.resource.resourceType), row.path);
   const grouped = new Map<string, ProfileIssue>();
   const occurrences = new Set<string>();
   const badBase = new Set<string>(),
@@ -339,6 +342,9 @@ export async function checkProfiles(
   ) {
     const type = safeType(row.resource.resourceType);
     const field = path ? type + "." + safePath(path) : type;
+    const scope = issue.code === "CONFLICT" || issue.code === "UNMATCHED"
+      ? blocks.routing : profiles[0] === "R4" ? blocks.base : blocks.guide(profiles[0]);
+    scope.record(row.path, {...issue,type,path:field,count:1,profiles,rules:rules.map(r=>r.id)});
     const key = JSON.stringify([field, issue.code, issue.severity]);
     const occurrence = JSON.stringify([
       row.path,
@@ -413,6 +419,7 @@ export async function checkProfiles(
     for (const row of rows) {
       const group = groups.get(row.resource.resourceType);
       if (!group) continue;
+      blocks.routing.check(safeType(row.resource.resourceType), row.path);
       group.total++;
       const rules = active.filter((r) => r.type === row.resource.resourceType);
       const hit: RouteStat[] = [];
@@ -489,6 +496,8 @@ export async function checkProfiles(
     }
     for (const [url, bucket] of assignments) {
       const list = [...bucket.keys()];
+      const guide = blocks.guide(url);
+      for (const row of list) guide.check(safeType(row.resource.resourceType),row.path);
       for (let start = 0; start < list.length; start += 512) {
         const batch = list.slice(start, start + 512);
         let checks: Check[];
@@ -541,6 +550,7 @@ export async function checkProfiles(
   } finally {
     ctx.free();
   }
+  result.blocks = blocks.finish();
   result.baseFailed = badBase.size;
   result.profileFailed = badProfiles.size;
   result.issues = [...grouped.values()].sort(

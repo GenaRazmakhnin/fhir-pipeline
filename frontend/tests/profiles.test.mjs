@@ -20,7 +20,7 @@ const rule = (
   id,
   group = "specific",
   expression = "true",
-  profile = child,
+  profile = child
 ) => ({ id, label: id, group, expression, profile, type, enabled: true });
 const policy = {
   packages: [],
@@ -39,7 +39,7 @@ test("base and profile failures counted independently with provenance and no val
   delete bundle.entry[1].resource.status;
   const assigned = [];
   const out = await checkProfiles(bundle, policy, (obj, canonical) =>
-    assigned.push([obj, canonical]),
+    assigned.push([obj, canonical])
   );
   assert.deepEqual(
     [
@@ -49,7 +49,25 @@ test("base and profile failures counted independently with provenance and no val
       out.profileFailed,
       out.assignments,
     ],
-    [false, 3, 1, 2, 4],
+    [false, 3, 1, 2, 4]
+  );
+  assert.deepEqual(
+    out.blocks.map((b) => [b.kind, b.checked, b.failed]),
+    [
+      ["base", 3, 1],
+      ["guide", 2, 2],
+      ["routing", 2, 0],
+    ]
+  );
+  const [baseBlock, guideBlock] = out.blocks;
+  assert.deepEqual(baseBlock.issues[0].profiles, ["R4"]);
+  assert.equal(
+    guideBlock.issues.find((i) => i.path === "Observation.subject").count,
+    2
+  );
+  assert.deepEqual(
+    guideBlock.issues.find((i) => i.path === "Observation.status").profiles,
+    [url, child]
   );
   assert.equal(assigned[0][0], row);
   assert.equal(assigned[0][1], url);
@@ -82,7 +100,7 @@ test("one coding must match both system and code, fallback only on a miss", asyn
   const result = await checkProfiles([row, split], { ...policy, rules });
   assert.deepEqual(
     result.routes.map((r) => r.assigned),
-    [1, 1],
+    [1, 1]
   );
   assert.equal(result.unmatched, 0);
   const withSubject = { ...split, subject: { reference: "Patient/synthetic" } };
@@ -92,7 +110,7 @@ test("one coding must match both system and code, fallback only on a miss", asyn
   });
   assert.deepEqual(
     [miss.valid, miss.unmatched, miss.profileFailed],
-    [false, 1, 0],
+    [false, 1, 0]
   );
   const optional = await checkProfiles(withSubject, {
     ...policy,
@@ -112,7 +130,7 @@ test("unique blocks overlap, first reports suppressed matches, collect deduplica
   const conflict = await checkProfiles(obs, { ...policy, rules });
   assert.deepEqual(
     [conflict.valid, conflict.conflicts, conflict.assignments],
-    [false, 1, 0],
+    [false, 1, 0]
   );
   const first = await checkProfiles(obs, { ...policy, rules, mode: "first" });
   assert.equal(first.valid, true);
@@ -122,7 +140,7 @@ test("unique blocks overlap, first reports suppressed matches, collect deduplica
       [1, 1],
       [1, 0],
       [1, 0],
-    ],
+    ]
   );
   const collect = await checkProfiles(obs, {
     ...policy,
@@ -131,31 +149,31 @@ test("unique blocks overlap, first reports suppressed matches, collect deduplica
   });
   assert.deepEqual(
     [collect.valid, collect.assignments, collect.profileFailed],
-    [false, 2, 1],
+    [false, 2, 1]
   );
   assert.deepEqual(
     collect.routes.map((r) => r.failed),
-    [0, 1, 1],
+    [0, 1, 1]
   );
 });
 test("unavailable profiles, invalid expressions, and package errors fail closed", async () => {
   await assert.rejects(
     checkProfiles(row, { ...policy, derived: [] }),
-    /target unavailable/,
+    /target unavailable/
   );
   await assert.rejects(
     checkProfiles(row, {
       ...policy,
       rules: [rule("bad", "specific", "code ( =")],
     }),
-    /Decision bad/,
+    /Decision bad/
   );
   await assert.rejects(
     checkProfiles(row, {
       ...policy,
       rules: [rule("bad", "specific", "valueString")],
     }),
-    /Boolean/,
+    /Boolean/
   );
   await assert.rejects(readIG(new Uint8Array([1, 2, 3])), /IG/);
   await assert.rejects(
@@ -163,7 +181,7 @@ test("unavailable profiles, invalid expressions, and package errors fail closed"
       ...policy,
       packages: [{ bytes: new Uint8Array(), hash: "abc" }],
     }),
-    /checksum/,
+    /checksum/
   );
 });
 
@@ -188,7 +206,7 @@ test("repeated date failure is one finding across base and derived checks", asyn
       name: [{ text: "privateValue" }],
       birthDate: "30/12/2000",
     },
-    p,
+    p
   );
   assert.equal(out.issues.length, 1);
   assert.equal(out.issues[0].path, "Patient.birthDate");
@@ -199,17 +217,17 @@ test("US Core catalog, dependency warnings and the real profile checks", async (
   const { readFile } = await import("node:fs/promises");
   const pkg = await readIG(
     await readFile(
-      new URL("../src/fixtures/hl7.fhir.us.core-6.1.0.tgz", import.meta.url),
-    ),
+      new URL("../src/fixtures/hl7.fhir.us.core-6.1.0.tgz", import.meta.url)
+    )
   );
   assert.equal(pkg.profiles.filter((p) => p.type === type).length, 22);
   assert.equal(pkg.version, "6.1.0");
   assert.equal(
     pkg.hash,
-    "f0ac3c6b5169ae829a967a3e75579f20c5b995cdc293aaa4883f124d68e94c25",
+    "f0ac3c6b5169ae829a967a3e75579f20c5b995cdc293aaa4883f124d68e94c25"
   );
   const profile = pkg.profiles.find((p) =>
-    p.url.endsWith("/us-core-heart-rate"),
+    p.url.endsWith("/us-core-heart-rate")
   );
   const p = {
     ...policy,
@@ -224,6 +242,43 @@ test("US Core catalog, dependency warnings and the real profile checks", async (
   assert.ok(out.issues.some((i) => i.path === "Observation.subject"));
   await assert.rejects(
     checkProfiles(row, { ...p, packages: [pkg, pkg] }),
-    /Duplicate profile/,
+    /Duplicate profile/
   );
+});
+
+test("independent guides deduplicate a failing resource without leaking row keys", async () => {
+  const { validationBlocks } = await import("../src/validationBlocks.ts");
+  const blocks = validationBlocks({
+    packages: [
+      { name: "A", version: "1", profiles: [{ url }, { url: child }] },
+      { name: "B", version: "2", profiles: [{ url: "other" }] },
+    ],
+    rules: [rule("one"), rule("two", "common", "true", "other")],
+  });
+  for (const profile of [url, child, "other"]) {
+    const guide = blocks.guide(profile);
+    guide.check(type, "privateRow");
+    guide.record("privateRow", {
+      severity: "error",
+      type,
+      path: "Observation.subject",
+      code: "FS1011",
+      message: "Required field is missing",
+      hint: "",
+      profiles: [profile],
+      rules: [],
+      count: 1,
+    });
+  }
+  blocks.guide("other").check(type, "privateGoodRow");
+  const result = blocks.finish().filter((b) => b.kind === "guide");
+  assert.deepEqual(
+    result.map((b) => [b.title, b.checked, b.failed, b.issues[0].count]),
+    [
+      ["A 1", 1, 1, 1],
+      ["B 2", 2, 1, 1],
+    ]
+  );
+  assert.deepEqual(result[0].issues[0].profiles, [url, child]);
+  assert.equal(JSON.stringify(result).includes("private"), false);
 });
