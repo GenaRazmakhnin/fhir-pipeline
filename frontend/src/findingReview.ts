@@ -31,3 +31,26 @@ export function compareFinding(
     return change + " · Review data loss";
   return change + (count ? " · Still present" : " · No longer reported");
 }
+
+export function fieldCoverage(
+  before: FileReport,
+  issue: Finding,
+  after: FileReport
+) {
+  if (after.problem) return "";
+  const [type, ...parts] = issue.path.split(".");
+  const path = parts.join(".").replaceAll("[]", "");
+  function rate(report: FileReport) {
+    const group = report.groups.find((g) => g.type === type);
+    const field = group?.fields.find((f) => f.path === path);
+    if (!field || !group?.total) return;
+    return (
+      ((100 * field.present) / group.total).toLocaleString("en-US", {
+        maximumFractionDigits: 2,
+      }) + "%"
+    );
+  }
+  const a = rate(before),
+    b = rate(after);
+  return a && b ? "Filled " + a + " → " + b : "";
+}

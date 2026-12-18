@@ -42,3 +42,21 @@ test("fewer populated fields or resources and failed checks are not successful r
     "Check unavailable"
   );
 });
+
+test("coverage is separate from validity and uses the resource type denominator", async () => {
+  const { fieldCoverage } = await import("../src/findingReview.ts");
+  const sample = (present, total) => ({
+    groups: [
+      { type: "Patient", total, fields: [{ path: "birthDate", present }] },
+    ],
+  });
+  assert.equal(
+    fieldCoverage(sample(1, 1), issue, sample(1, 1)),
+    "Filled 100% → 100%"
+  );
+  assert.equal(
+    fieldCoverage(sample(1, 2), issue, sample(0, 2)),
+    "Filled 50% → 0%"
+  );
+  assert.equal(fieldCoverage(sample(1, 2), issue, { groups: [] }), "");
+});

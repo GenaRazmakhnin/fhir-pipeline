@@ -1,7 +1,14 @@
-import { useEffect, useState } from "react";
+import { reviewKey } from "./reviewKey";
+import { request } from "./inventory";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, TriangleAlert, Workflow } from "lucide-react";
 import { assessFile, type FileReport } from "./assessment";
-import { compareFinding, occurrences, type Finding } from "./findingReview";
+import {
+  fieldCoverage,
+  compareFinding,
+  occurrences,
+  type Finding,
+} from "./findingReview";
 import type { Runtime } from "./runtime";
 import type { OpenProject } from "./projectEditor";
 import "./findings.css";
@@ -135,7 +142,43 @@ export function Review({
   );
   const validation = targets.length === 1 ? targets[0] : undefined;
   const record = validation && rt.records[validation.id];
-  const output = record?.report ? record.output : undefined;
+  const session = rt.loop.session;
+  const attempt =
+    session?.job.freshFile === file?.path && session
+      ? session.attempts[session.selected]
+      : undefined;
+  const output = attempt?.report
+    ? attempt.output
+    : record?.report
+    ? record.output
+    : undefined;
+  const current = source && rt.records[source.id]?.input;
+  const original = source && workspace.settings[source.id]?.input;
+  const same = useMemo(
+    () =>
+      current !== undefined &&
+      (current === original || reviewKey(current) === reviewKey(original)),
+    [current, original]
+  );
+  const [available, show] = useState(false);
+  useEffect(() => {
+    if (!file || !same || rt.frozen) return;
+    let stopped = false;
+    async function check() {
+      try {
+        const draft = await request("agent");
+        if (!stopped) show(draft?.file === file?.path);
+      } catch {
+        if (!stopped) show(false);
+      }
+    }
+    void check();
+    const timer = setInterval(check, 3500);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [file, same, rt.frozen]);
   const [review, set] = useState<{ output: unknown; label: string }>();
   useEffect(() => {
     let stale = false;
@@ -145,7 +188,16 @@ export function Review({
     }
     assessFile("output.json", 0, output)
       .then((result) => {
-        if (!stale) set({ output, label: compareFinding(file, issue, result) });
+        if (!stale)
+          set({
+            output,
+            label: [
+              compareFinding(file, issue, result),
+              fieldCoverage(file, issue, result),
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          });
       })
       .catch(() => {
         if (!stale) set({ output, label: "Check unavailable" });
@@ -154,13 +206,7 @@ export function Review({
       stale = true;
     };
   }, [output, file, issue]);
-  if (
-    !file ||
-    !issue ||
-    !source ||
-    rt.records[source.id]?.input !== workspace.settings[source.id]?.input
-  )
-    return null;
+  if (!file || !issue || !source || !same) return null;
   const transform =
     validation &&
     rt.ancestors(validation.id).find((n) => n.data.kind === "transform");
@@ -187,8 +233,16 @@ export function Review({
           Review coverage before accepting changes.
         </small>
       </div>
+      {available && !rt.frozen && transform && !session && (
+        <button
+          disabled={!!rt.busy}
+          onClick={() => rt.mapFile(source.id, file.path)}
+        >
+          Review MCP
+        </button>
+      )}
       {transform && <button onClick={() => rt.edit(transform.id)}>FML</button>}
-      {validation && (
+      {validation && !session && (
         <button
           disabled={!!rt.busy}
           onClick={() => {

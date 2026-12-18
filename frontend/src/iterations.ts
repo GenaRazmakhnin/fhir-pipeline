@@ -181,6 +181,9 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
           );
         }
       }
+      if(index && attempt.kept != null && attempt.kept >= 100){
+        await step(job.id,"Compare completeness",attempt.kept.toFixed(2)+"% of populated FHIR fields retained");
+      }
       await step(
         job.validation || job.id,
         valid ? "Validation passed" : "Validation failed",
