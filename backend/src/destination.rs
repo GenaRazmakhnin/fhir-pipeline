@@ -1,19 +1,170 @@
-//! Only operator-configured destinations. No client-provided URL or credential.
+//! Delivery accepts only operator-configured connection IDs.
 use axum::{Json, Router, extract::rejection::JsonRejection, http::StatusCode, routing::get};
+use axum::{extract::State, http::HeaderMap};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::{Client, Url, redirect::Policy};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sqlx::{Row, SqlitePool};
 use std::{env, time::Duration};
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+};
 
 const SANDBOX: &str = "http://127.0.0.1:18888/fhir";
 type Error = (StatusCode, Json<Value>);
 
-pub fn router() -> Router {
-    Router::new()
-        .route("/api/destination", get(info).post(send))
-        .route("/api/destination/check", axum::routing::post(check))
+#[derive(Clone)]
+struct Catalog {
+    db: SqlitePool,
+    key: PathBuf,
 }
 
+fn new_id() -> io::Result<String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(io::Error::other)?;
+    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
+}
+
+pub fn router(db: SqlitePool, dir: PathBuf) -> io::Result<Router> {
+    let key = dir.join("settings.key");
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(&key) {
+        Ok(mut file) => writeln!(file, "{}", new_id()?)?,
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e),
+    }
+    Ok(Router::new()
+        .route("/api/destination", get(info).post(send))
+        .route("/api/destination/check", axum::routing::post(check))
+        .route("/api/destination/configure", axum::routing::post(configure))
+        .with_state(Catalog { db, key }))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
+enum Change {
+    Add {
+        name: String,
+        url: String,
+        auth: String,
+        credential: String,
+        writable: bool,
+    },
+    Remove {
+        id: String,
+    },
+}
+
+fn db_error(_: sqlx::Error) -> Error {
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "Connection catalog unavailable",
+    )
+}
+
+fn local(url: &Url) -> bool {
+    matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+}
+
+async fn configure(
+    State(c): State<Catalog>,
+    headers: HeaderMap,
+    payload: Result<Json<Change>, JsonRejection>,
+) -> Result<Json<Value>, Error> {
+    // A reverse proxy can make LAN clients appear local. Require an independent host key.
+    let local_origin = headers
+        .get("origin")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| Url::parse(s).ok())
+        .is_some_and(|u| local(&u));
+    let supplied = headers
+        .get("x-settings-key")
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default();
+    if !local_origin
+        || supplied.len() != 32
+        || !std::fs::read_to_string(&c.key).is_ok_and(|key| key.trim() == supplied)
+    {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "Use localhost and the key from .pipeline-studio/settings.key",
+        ));
+    }
+    let invalid = || {
+        error(
+            StatusCode::BAD_REQUEST,
+            "Check the name, FHIR base URL and credential prefix",
+        )
+    };
+    match payload.map_err(|_| invalid())?.0 {
+        Change::Add {
+            name,
+            url,
+            auth,
+            credential,
+            writable,
+        } => {
+            let name = name.trim();
+            let url = base(&url).ok_or_else(invalid)?;
+            if name.is_empty()
+                || name.len() > 80
+                || name.chars().any(char::is_control)
+                || url.as_str().len() > 2048
+                || !matches!(auth.as_str(), "none" | "basic" | "bearer" | "aidbox")
+                || (auth == "none") != credential.is_empty()
+                || credential.len() > 40
+                || !credential
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+            {
+                return Err(invalid());
+            }
+            if url.scheme() != "https" && !local(&url) {
+                return Err(error(
+                    StatusCode::BAD_REQUEST,
+                    "Use HTTPS for remote FHIR servers",
+                ));
+            }
+            if auth == "aidbox" && !url.path().ends_with("/fhir") {
+                return Err(error(
+                    StatusCode::BAD_REQUEST,
+                    "Use the Aidbox FHIR base ending in /fhir",
+                ));
+            }
+            // Stable IDs prevent a saved workflow from being redirected to another endpoint.
+            let id = format!("fhir-{}", new_id().map_err(|_| invalid())?);
+            let result=sqlx::query("INSERT OR IGNORE INTO fhir_connections(id,name,url,auth,credential,writable) VALUES(?,?,?,?,?,?)")
+            .bind(id).bind(name).bind(url.as_str()).bind(auth).bind(credential).bind(writable).execute(&c.db).await.map_err(db_error)?;
+            if result.rows_affected() == 0 {
+                return Err(error(
+                    StatusCode::CONFLICT,
+                    "Choose another connection name",
+                ));
+            }
+        }
+        Change::Remove { id } => {
+            if sqlx::query("DELETE FROM fhir_connections WHERE id=?")
+                .bind(id)
+                .execute(&c.db)
+                .await
+                .map_err(db_error)?
+                .rows_affected()
+                == 0
+            {
+                return Err(error(StatusCode::NOT_FOUND, "Saved connection not found"));
+            }
+        }
+    }
+    info(State(c)).await
+}
 fn error(status: StatusCode, message: &str) -> Error {
     (status, Json(json!({"error":message})))
 }
@@ -24,7 +175,11 @@ fn destination(id: &str) -> Option<Url> {
         "aidbox" => "AIDBOX_FHIR_URL",
         _ => return None,
     };
-    let mut url = Url::parse(&env::var(key).ok()?).ok()?;
+    base(&env::var(key).ok()?)
+}
+
+fn base(s: &str) -> Option<Url> {
+    let mut url = Url::parse(s).ok()?;
     if !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
@@ -38,9 +193,9 @@ fn destination(id: &str) -> Option<Url> {
     Some(url)
 }
 
-async fn info() -> Json<Value> {
+async fn info(State(c): State<Catalog>) -> Result<Json<Value>, Error> {
     let url = destination("default");
-    let connections = ["default", "aidbox"]
+    let mut connections = ["default", "aidbox"]
         .into_iter()
         .filter_map(|id| {
             let u = destination(id)?;
@@ -51,12 +206,23 @@ async fn info() -> Json<Value> {
             } else {
                 "FHIR server"
             };
-            Some(json!({"id":id,"url":u.as_str(),"name":name}))
+            Some(json!({"id":id,"url":u.as_str(),"name":name, "writable":id!="aidbox" || env::var("AIDBOX_ALLOW_WRITE").as_deref()==Ok("true")}))
         })
         .collect::<Vec<_>>();
-    Json(
-        json!({"configured":url.is_some(),"url":url.as_ref().map(Url::as_str),"connections":connections}),
-    )
+    for row in sqlx::query("SELECT id,name,url,auth,writable FROM fhir_connections ORDER BY name")
+        .fetch_all(&c.db)
+        .await
+        .map_err(db_error)?
+    {
+        connections.push(json!({
+            "id":row.get::<String,_>("id"),"name":row.get::<String,_>("name"),
+            "url":row.get::<String,_>("url"),"auth":row.get::<String,_>("auth"),
+            "writable":row.get::<bool,_>("writable")
+        }));
+    }
+    Ok(Json(
+        json!({"configured":!connections.is_empty(),"url":url.as_ref().map(Url::as_str),"connections":connections}),
+    ))
 }
 
 #[derive(Deserialize)]
@@ -113,7 +279,10 @@ async fn sandbox_token(client: &Client, password: &str) -> Result<String, Error>
         .ok_or_else(failed)
 }
 
-async fn send(payload: Result<Json<Delivery>, JsonRejection>) -> Result<Json<Value>, Error> {
+async fn send(
+    State(c): State<Catalog>,
+    payload: Result<Json<Delivery>, JsonRejection>,
+) -> Result<Json<Value>, Error> {
     let Json(Delivery {
         confirm,
         resource,
@@ -124,7 +293,6 @@ async fn send(payload: Result<Json<Delivery>, JsonRejection>) -> Result<Json<Val
         return Err(error(StatusCode::BAD_REQUEST, "Confirm the send action"));
     }
     let kind = resource_type(&resource)?;
-    let (client, mut url, token) = connect(connection.as_deref().unwrap_or("default")).await?;
     if !validate_only
         && connection.as_deref() == Some("aidbox")
         && env::var("AIDBOX_ALLOW_WRITE").as_deref() != Ok("true")
@@ -134,6 +302,12 @@ async fn send(payload: Result<Json<Delivery>, JsonRejection>) -> Result<Json<Val
             "Aidbox delivery disabled by server administrator",
         ));
     }
+    let (client, mut url, token) = connect(
+        &c,
+        connection.as_deref().unwrap_or("default"),
+        !validate_only,
+    )
+    .await?;
     url.path_segments_mut()
         .expect("HTTP base URL")
         .pop_if_empty()
@@ -148,7 +322,7 @@ async fn send(payload: Result<Json<Delivery>, JsonRejection>) -> Result<Json<Val
         .header("Prefer", "return=representation")
         .json(&resource);
     if let Some(token) = token {
-        request = request.bearer_auth(token);
+        request = request.header("Authorization", token);
     }
     let response = request.send().await.map_err(|_| {
         error(
@@ -192,12 +366,15 @@ async fn send(payload: Result<Json<Delivery>, JsonRejection>) -> Result<Json<Val
 struct Check {
     connection: String,
 }
-async fn check(Json(c): Json<Check>) -> Result<Json<Value>, Error> {
-    let (client, mut url, token) = connect(&c.connection).await?;
-    url.path_segments_mut().unwrap().push("metadata");
+async fn check(State(catalog): State<Catalog>, Json(c): Json<Check>) -> Result<Json<Value>, Error> {
+    let (client, mut url, token) = connect(&catalog, &c.connection, false).await?;
+    url.path_segments_mut()
+        .unwrap()
+        .pop_if_empty()
+        .push("metadata");
     let mut request = client.get(url).header("Accept", "application/fhir+json");
     if let Some(t) = token {
-        request = request.bearer_auth(t)
+        request = request.header("Authorization", t)
     }
     let failed = || {
         error(
@@ -221,9 +398,40 @@ async fn check(Json(c): Json<Check>) -> Result<Json<Value>, Error> {
         json!({"version":value["fhirVersion"].as_str().unwrap_or("unknown"),"types":value.pointer("/rest/0/resource").and_then(Value::as_array).map_or(0,Vec::len)}),
     ))
 }
-async fn connect(id: &str) -> Result<(Client, Url, Option<String>), Error> {
-    let url = destination(id)
-        .ok_or_else(|| error(StatusCode::SERVICE_UNAVAILABLE, "Connection not configured"))?;
+async fn connect(
+    c: &Catalog,
+    id: &str,
+    write: bool,
+) -> Result<(Client, Url, Option<String>), Error> {
+    let missing = || error(StatusCode::SERVICE_UNAVAILABLE, "Connection not configured");
+    let credentials = || {
+        error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Check credentials on the API host",
+        )
+    };
+    let (url, auth, prefix) = if let Some(url) = destination(id) {
+        (url, id.to_string(), String::new())
+    } else {
+        let row =
+            sqlx::query("SELECT url,auth,credential,writable FROM fhir_connections WHERE id=?")
+                .bind(id)
+                .fetch_optional(&c.db)
+                .await
+                .map_err(db_error)?
+                .ok_or_else(missing)?;
+        if write && !row.get::<bool, _>("writable") {
+            return Err(error(
+                StatusCode::FORBIDDEN,
+                "Delivery disabled for this connection",
+            ));
+        }
+        (
+            base(row.get("url")).ok_or_else(missing)?,
+            row.get::<String, _>("auth"),
+            format!("FHIR_AUTH_{}_", row.get::<String, _>("credential")),
+        )
+    };
     let client = Client::builder()
         .redirect(Policy::none())
         .timeout(Duration::from_secs(20))
@@ -236,17 +444,36 @@ async fn connect(id: &str) -> Result<(Client, Url, Option<String>), Error> {
             )
         })?;
 
-    let mut token = env::var(if id == "aidbox" {
-        "AIDBOX_TOKEN"
-    } else {
-        "FHIR_SERVER_TOKEN"
-    })
-    .ok()
-    .filter(|s| !s.is_empty());
-    if id == "aidbox" && token.is_none() {
+    let variable = |suffix: &str| {
+        env::var(format!("{prefix}{suffix}"))
+            .ok()
+            .filter(|s| !s.is_empty())
+            .ok_or_else(credentials)
+    };
+    if auth == "basic" {
+        let pair = format!("{}:{}", variable("USERNAME")?, variable("PASSWORD")?);
+        return Ok((
+            client,
+            url,
+            Some(format!("Basic {}", STANDARD.encode(pair))),
+        ));
+    }
+    let mut token = match auth.as_str() {
+        "default" => env::var("FHIR_SERVER_TOKEN").ok().filter(|s| !s.is_empty()),
+        "aidbox" if id == "aidbox" => env::var("AIDBOX_TOKEN").ok().filter(|s| !s.is_empty()),
+        "bearer" => Some(variable("TOKEN")?),
+        _ => None,
+    };
+    if auth == "aidbox" && token.is_none() {
         let failed = || error(StatusCode::BAD_GATEWAY, "Check Aidbox credentials");
-        let client_id = env::var("AIDBOX_CLIENT_ID").map_err(|_| failed())?;
-        let secret = env::var("AIDBOX_CLIENT_SECRET").map_err(|_| failed())?;
+        let (client_id, secret) = if id == "aidbox" {
+            (
+                variable("AIDBOX_CLIENT_ID")?,
+                variable("AIDBOX_CLIENT_SECRET")?,
+            )
+        } else {
+            (variable("CLIENT_ID")?, variable("CLIENT_SECRET")?)
+        };
         let endpoint = url.join("/auth/token").map_err(|_| failed())?;
         let response = client
             .post(endpoint)
@@ -269,18 +496,106 @@ async fn connect(id: &str) -> Result<(Client, Url, Option<String>), Error> {
                 .ok_or_else(failed)?
                 .to_owned(),
         );
-    } else if token.is_none()
+    } else if id == "default"
+        && token.is_none()
         && url.as_str() == SANDBOX
         && let Ok(password) = env::var("FHIR_SANDBOX_PASSWORD")
     {
         token = Some(sandbox_token(&client, &password).await?);
     }
-    Ok((client, url, token))
+    Ok((client, url, token.map(|t| format!("Bearer {t}"))))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn test_catalog() -> Catalog {
+        let db = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../migrations/005.sql"))
+            .execute(&db)
+            .await
+            .unwrap();
+        Catalog {
+            db,
+            key: PathBuf::new(),
+        }
+    }
+
+    #[tokio::test]
+    async fn operator_only_and_no_implicit_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = test_catalog().await;
+        let _router = router(c.db.clone(), dir.path().into()).unwrap();
+        c.key = dir.path().join("settings.key");
+        let key = std::fs::read_to_string(&c.key).unwrap();
+        let mut headers = HeaderMap::new();
+        let add = |url: &str| {
+            Ok(Json(Change::Add {
+                name: "Test".into(),
+                url: url.into(),
+                auth: "aidbox".into(),
+                credential: "DEMO".into(),
+                writable: false,
+            }))
+        };
+        let valid = "https://example.org/fhir/";
+        headers.insert("origin", "http://localhost:5173".parse().unwrap());
+        assert_eq!(
+            configure(State(c.clone()), headers.clone(), add(valid))
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        headers.insert("x-settings-key", key.trim().parse().unwrap());
+        headers.insert("origin", "http://192.168.1.2:5173".parse().unwrap());
+        assert_eq!(
+            configure(State(c.clone()), headers.clone(), add(valid))
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        headers.insert("origin", "http://127.0.0.1:5173".parse().unwrap());
+        for bad in [
+            "https://user:secret@example.org/fhir",
+            "https://example.org/fhir?token=xx",
+            "http://example.org/fhir",
+            "https://example.org/other",
+        ] {
+            assert_eq!(
+                configure(State(c.clone()), headers.clone(), add(bad))
+                    .await
+                    .unwrap_err()
+                    .0,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let Json(v) = configure(State(c.clone()), headers.clone(), add(valid))
+            .await
+            .unwrap();
+        let target = v["connections"].as_array().unwrap().last().unwrap();
+        assert_eq!(target["url"], "https://example.org/fhir");
+        assert!(!v.to_string().contains("DEMO"));
+        let id = target["id"].as_str().unwrap();
+        assert_eq!(
+            connect(&c, id, true).await.unwrap_err().0,
+            StatusCode::FORBIDDEN
+        );
+        let _ = configure(
+            State(c.clone()),
+            headers,
+            Ok(Json(Change::Remove { id: id.into() })),
+        )
+        .await
+        .unwrap();
+        assert!(connect(&c, id, false).await.is_err());
+    }
 
     #[test]
     fn only_single_resource_creates() {
@@ -298,12 +613,15 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_unconfirmed_writes() {
-        let result = send(Ok(Json(Delivery {
-            connection: None,
-            validate_only: false,
-            confirm: false,
-            resource: json!({"resourceType":"Patient"}),
-        })))
+        let result = send(
+            State(test_catalog().await),
+            Ok(Json(Delivery {
+                connection: None,
+                validate_only: false,
+                confirm: false,
+                resource: json!({"resourceType":"Patient"}),
+            })),
+        )
         .await;
         assert_eq!(result.unwrap_err().0, StatusCode::BAD_REQUEST);
     }

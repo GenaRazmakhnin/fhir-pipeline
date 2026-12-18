@@ -349,9 +349,12 @@ function Server({ rt, node }: Props) {
     [checking, wait] = useState(false);
   const [check, set] = useState<{ data: unknown; result: string }>();
   useEffect(() => {
-    request("destination")
-      .then((r) => update(r.connections))
+    const refresh = () => request("destination")
+      .then((r) => {update(r.connections); warn("")})
       .catch(() => warn("Cannot load connections"));
+    void refresh();
+    window.addEventListener("focus",refresh);
+    return () => window.removeEventListener("focus",refresh);
   }, []);
   const r = rt.records[node.id];
   const server = servers.find((t) => t.id === (r?.connection ?? "default"));
@@ -370,6 +373,9 @@ function Server({ rt, node }: Props) {
       >
         {!servers.some((s) => s.id === "default") && (
           <option value="default">Select a server</option>
+        )}
+        {r?.connection && r.connection !== "default" && !server && (
+          <option value={r.connection}>Connection unavailable</option>
         )}
         {servers.map((t) => (
           <option key={t.id} value={t.id}>
@@ -426,7 +432,7 @@ function Server({ rt, node }: Props) {
       <button
         className="primary"
         disabled={
-          !server ||
+          !server?.writable ||
           checking ||
           !!rt.busy ||
           r?.output === undefined ||
@@ -438,7 +444,7 @@ function Server({ rt, node }: Props) {
         }}
       >
         <Upload />
-        Send to server
+        {server && !server.writable ? "Validation only" : "Send to server"}
       </button>
       {r?.response !== undefined && (
         <>

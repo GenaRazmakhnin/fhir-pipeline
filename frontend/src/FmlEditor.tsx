@@ -8,7 +8,6 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
   bracketMatching,
   defaultHighlightStyle,
-  StreamLanguage,
   syntaxHighlighting,
 } from "@codemirror/language";
 import { lintGutter, setDiagnostics, type Diagnostic } from "@codemirror/lint";
@@ -18,31 +17,7 @@ import type { Fhir } from "@octofhir/wasm-r4";
 import "./FmlEditor.css";
 
 import { Transaction } from "@codemirror/state";
-import { tags } from "@lezer/highlight";
-const fml = StreamLanguage.define({
-  tokenTable: { fmlFunction: tags.function(tags.variableName) },
-  token(stream) {
-    if (stream.eatSpace()) return null;
-    if (stream.match("//")) {
-      stream.skipToEnd();
-      return "comment";
-    }
-    if (stream.match(/^(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/))
-      return "string";
-    if (
-      stream.match(
-        /^(map|uses|imports|as|alias|source|target|group|then|where|check|log|extends|conceptmap|prefix|default|let)\b/
-      )
-    )
-      return "keyword";
-    if (stream.match(/^\w+(?=\()/)) return "fmlFunction";
-    if (stream.match(/^[A-Z]\w*/)) return "typeName";
-    if (stream.match(/^\d+(\.\d+)?/)) return "number";
-    if (stream.match(/^(->|=|:)/)) return "operator";
-    if (!stream.match(/^\w+/)) stream.next();
-    return null;
-  },
-});
+import { fml } from "./fmlLanguage";
 
 type Finding = {
   start: number;

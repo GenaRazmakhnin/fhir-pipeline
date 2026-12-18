@@ -34,11 +34,21 @@ The directory browser includes JSON files up to eight folders deep and skips hid
 
 The Rust API maintains SQLite in `.pipeline-studio/studio.db` under the repository root or `PIPELINE_DATA_DIR`. Use one API process per database. Interrupted assessments are marked on restart. Keep this directory private and outside the source tree. Names, paths, hashes, field names, rules, map literals and IG packages may contain sensitive metadata. The browser can still open source documents for editing. Treat the entire development network as trusted.
 
+### Built-in MCP
+
+Start the API first. On macOS and Linux, run `./backend/target/debug/fhir-pipeline-api mcp` from the repository root as a stdio client command. This connects to the running API through a private Unix socket. The Rust binary serves the project, assessment, version, frozen run and Live preview tools. Analysis and FML execution still use the repository's Node 24 workers and WASM dependencies. The repository Codex configuration keeps the Node extension for the paired editor, profile tools and snapshot comparison.
+
+For Streamable HTTP, set `PIPELINE_MCP_TOKEN` to a random secret with at least 32 non-space printable ASCII characters before starting the API. A local client can use `http://127.0.0.1:3000/mcp` with Bearer authentication. This route is off by default, rejects browser origins and is outside the Vite LAN proxy.
+
 ### Project tools in MCP
 
 Use `create_project` or `list_projects` followed by `run_assessment`. Poll `get_findings` using the project ID and run ID. The returned Studio path opens the same report on a second screen. Use `list_assessments` and `compare_snapshots` to review changes. Use `list_versions` and `run_frozen` with a frozen revision, snapshot ID and zero-based file index from the findings. These tools require the API on the MCP host and work without live browser pairing. Pair a tab for interactive decision previews.
 
 ### Connections
+
+On the API host open [Manage FHIR servers](http://127.0.0.1:5173/?settings) and enter the operator key from `.pipeline-studio/settings.key`. Added connections are stored in SQLite. Use HTTPS for remote hosts. Localhost also accepts HTTP. Creation is opt-in and allows network clients to request writes. Validation sends the resource to the selected server. Metadata checks do not send resource data.
+
+For a unique credential prefix such as TEST, provide `FHIR_AUTH_TEST_TOKEN` for Bearer, `FHIR_AUTH_TEST_USERNAME` and `FHIR_AUTH_TEST_PASSWORD` for Basic, or `FHIR_AUTH_TEST_CLIENT_ID` and `FHIR_AUTH_TEST_CLIENT_SECRET` for Aidbox client credentials. Aidbox uses a base ending in /fhir and an /auth/token endpoint at the origin. Restart the API after changing environment variables.
 
 [Settings](http://127.0.0.1:5173/?settings) lists API-configured targets and tests metadata access. Set `FHIR_SERVER_URL` for the default target. For Aidbox, configure `AIDBOX_FHIR_URL` ending in /fhir and either `AIDBOX_TOKEN` or `AIDBOX_CLIENT_ID` with `AIDBOX_CLIENT_SECRET` on the API host. Restart the API after changes. Select a target in the FHIR Server block. Remote validation sends the resource after confirmation. Aidbox creation is disabled unless `AIDBOX_ALLOW_WRITE=true`. Do not expose this unauthenticated API to untrusted clients.
 
@@ -116,4 +126,4 @@ With the API serving `examples/sources` and Vite running, open [Observation deci
 
 Open Live in a project on the viewing computer. Use Node 24 for the local MCP process and the same PIPELINE_DATA_DIR as the API. Call run_live_mapping with the project ID, completed snapshot, zero-based file index from get_findings and saved revision from list_versions. Optionally pass draft with map and decisions. The run checks the source against the snapshot, previews the graph and skips delivery. It never replaces the saved revision.
 
-The browser follows project events over SSE. The latest frame includes the graph and all steps so far. Replay uses the recorded steps without running FML again. History lists the latest 60 runs. SQLite retains traces including filenames, FML drafts and reasons. Keep patient values out of those fields. Settings shows the database location on the API host. Only run_live_mapping publishes these traces. The paired decision editor is separate.
+The browser follows project events over SSE. At the proposal step it shows the affected fields, reasons and matching FML excerpts. These excerpts help locate rules. They do not prove a rule fired for each resource. The saved version remains unchanged. The latest frame includes the graph and all steps so far. Replay uses the recorded steps without running FML again. History lists the latest 60 runs. SQLite retains traces including filenames, FML drafts and reasons. Keep patient values out of those fields. Settings shows the database location on the API host. Only run_live_mapping publishes these traces. The paired decision editor is separate.

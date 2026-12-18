@@ -5,7 +5,7 @@ import { Radio, RotateCcw, MousePointer2, Braces, X } from "lucide-react";
 import { library, nodeTypes, type Block, type Pipeline } from "./blocks";
 import { StudioBar } from "./StudioBar";
 import { request } from "./inventory";
-import type { Decision } from "./audit";
+import { LiveMapping, type LiveDraft } from "./LiveMapping";
 import "./broadcast.css";
 
 type Step = { node: string; title: string; detail: string; error: boolean };
@@ -31,7 +31,7 @@ type Frame = RecordInfo & {
     after: number;
     outTotal: number;
   }[];
-  draft?: { map: string; decisions: Decision[] };
+  draft?: LiveDraft;
 };
 
 export function useBroadcast() {
@@ -209,18 +209,25 @@ function Trace({ frame: f }: { frame: Frame }) {
   const end = f.steps.length - 1,
     index = cursor ?? end,
     step = f.steps[index];
+  const proposalIndex =
+    f.draft?.step ?? f.steps.findIndex((s) => s.title === "MCP proposes FML");
+  const draft =
+    proposalIndex >= 0 && index >= proposalIndex ? f.draft : undefined;
   const running = f.state === "running",
     active = running || replay;
   useEffect(() => {
     if (!replay) return;
-    const timer = setTimeout(() => {
-      if (index >= end) {
-        play(false);
-        pick(null);
-      } else pick(index + 1);
-    }, 1050);
+    const timer = setTimeout(
+      () => {
+        if (index >= end) {
+          play(false);
+          pick(null);
+        } else pick(index + 1);
+      },
+      index === proposalIndex ? 5200 : 1050
+    );
     return () => clearTimeout(timer);
-  }, [index, replay, end]);
+  }, [index, replay, end, proposalIndex]);
   useEffect(() => {
     selected.current?.scrollIntoView({ block: "nearest" });
   }, [index]);
@@ -273,7 +280,11 @@ function Trace({ frame: f }: { frame: Frame }) {
               onInit={(flow) => {
                 fit.current = () => {
                   const width = canvas.current?.clientWidth;
-                  if (width) void flow.fitView({ padding: width < 600 ? 12 : 30, maxZoom: 1.1 });
+                  if (width)
+                    void flow.fitView({
+                      padding: width < 600 ? 12 : 30,
+                      maxZoom: 1.1,
+                    });
                 };
                 fit.current();
               }}
@@ -307,14 +318,20 @@ function Trace({ frame: f }: { frame: Frame }) {
                     }}
                   >
                     <MousePointer2 size={25} fill="#7856df" />
-                    <b>{step.title.startsWith("MCP") ? "Agent" : step.title.includes("FML") ? "WASM" : "Studio"}</b>
+                    <b>
+                      {step.title.startsWith("MCP")
+                        ? "Agent"
+                        : step.title.includes("FML")
+                        ? "WASM"
+                        : "Studio"}
+                    </b>
                   </div>
                 </ViewportPortal>
               )}
             </ReactFlow>
           </main>
         </div>
-        <section className="cast-trace">
+        <section className={draft ? "cast-trace has-mapping" : "cast-trace"}>
           <div>
             <strong>
               {replay
@@ -360,26 +377,27 @@ function Trace({ frame: f }: { frame: Frame }) {
               </li>
             ))}
           </ol>
-          <section aria-live="polite">
+          <section aria-live="polite" key={draft ? "mapping" : "step"}>
             <b>{step.title}</b>
-            <p>{step.detail}</p>
+            {index !== proposalIndex && <p>{step.detail}</p>}
+            {draft && <LiveMapping draft={draft} />}
           </section>
-          {f.draft && (
+          {draft && (
             <button
               className="cast-code"
               onClick={() => code.current?.showModal()}
             >
               <Braces />
-              FML & reasons
+              Full mapping
             </button>
           )}
-          {f.draft && (
+          {draft && (
             <dialog ref={code}>
               <button aria-label="Close" onClick={() => code.current?.close()}>
                 <X />
               </button>
               <h3>Mapping preview</h3>
-              {f.draft.decisions.map((d, i) => (
+              {draft.decisions.map((d, i) => (
                 <div key={i}>
                   <b>
                     {d.source} → {d.target}
@@ -387,7 +405,7 @@ function Trace({ frame: f }: { frame: Frame }) {
                   <p>{d.reason}</p>
                 </div>
               ))}
-              <pre>{f.draft.map}</pre>
+              <pre>{draft.map}</pre>
             </dialog>
           )}
         </section>

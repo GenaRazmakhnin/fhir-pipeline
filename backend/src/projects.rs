@@ -81,6 +81,7 @@ async fn open(dir: PathBuf) -> io::Result<SqlitePool> {
         include_str!("../migrations/002.sql"),
         include_str!("../migrations/003.sql"),
         include_str!("../migrations/004.sql"),
+        include_str!("../migrations/005.sql"),
     ];
     if version > steps.len() as i64 {
         return Err(io::Error::other(
@@ -102,12 +103,14 @@ pub async fn router(source: Source) -> io::Result<Router> {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(ROOT))
         .join(".pipeline-studio");
-    let db = open(dir).await?;
+    let db = open(dir.clone()).await?;
+    let destinations = crate::destination::router(db.clone(), dir)?;
     Ok(routes(Studio {
         db,
         source,
         workers: Arc::new(Semaphore::new(2)),
-    }))
+    })
+    .merge(destinations))
 }
 async fn storage(State(s): State<Studio>) -> Result {
     let (projects,reports,versions,broadcasts):(i64,i64,i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM projects), (SELECT count(*) FROM assessments), (SELECT count(*) FROM workflows), (SELECT count(*) FROM broadcasts)").fetch_one(&s.db).await.map_err(internal)?;

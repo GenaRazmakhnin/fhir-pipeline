@@ -1,3 +1,4 @@
+import { decision } from "./decision.mjs";
 import { broadcastTool } from "./broadcast.mjs";
 import { projectTools } from "./projects.mjs";
 import { liveTools } from "./live-tools.mjs";
@@ -26,13 +27,6 @@ const file = z
   .min(1)
   .max(2048)
   .describe("Exact relative JSON path from list_sources");
-const decision = z.object({
-  source: z.string().max(512),
-  target: z.string().min(1).max(512),
-  action: z.enum(["change", "keep", "needs_input"]),
-  reason: z.string().min(1).max(1200),
-  needed: z.string().max(1200).default(""),
-});
 async function api(route) {
   const response = await fetch("http://127.0.0.1:3000/api/" + route, {
     redirect: "error",
@@ -273,8 +267,15 @@ export async function createServer({ get = api, directory = store } = {}) {
     false
   );
   liveTools(tool);
-  projectTools(tool);
-  broadcastTool(tool, decision);
+  if (process.env.PIPELINE_MCP_EXTENSIONS_ONLY === "1") {
+    // The built-in transport already exposes the other project operations.
+    projectTools((name, ...args) => {
+      if (name === "compare_snapshots") tool(name, ...args);
+    });
+  } else {
+    projectTools(tool);
+    broadcastTool(tool, decision);
+  }
   return server;
 }
 if (import.meta.main)

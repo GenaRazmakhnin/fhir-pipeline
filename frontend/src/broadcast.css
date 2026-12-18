@@ -235,3 +235,87 @@
     transition: none;
   }
 }
+
+.cast-trace.has-mapping {
+  display: grid;
+  grid-template-rows: auto minmax(72px, 28%) minmax(0, 1fr) auto;
+  min-height: 0;
+}
+.cast-trace.has-mapping ol,
+.cast-trace.has-mapping > section {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.cast-trace.has-mapping > section {
+  margin: 8px 0 0;
+  padding: 10px 4px 0;
+}
+.cast-mapping {
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.cast-mapping header {
+  display: flex;
+  justify-content: flex-start;
+  height: auto;
+  padding: 0 0 8px;
+  gap: 8px;
+  border: 0;
+  color: #6955c5;
+  font-size: 11px;
+}
+.cast-mapping header strong {
+  padding: 3px 5px;
+  background: #efecff;
+  border-radius: 4px;
+}
+.cast-mapping b {
+  color: #413594;
+}
+.cast-mapping p {
+  color: #3f4c62;
+}
+.cast-mapping pre {
+  background: #202231;
+  color: #e5e6f1;
+  border-radius: 8px;
+  padding: 12px;
+  font: 12px/1.55 ui-monospace, Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 10px 0 0;
+}
+.cast-mapping .tok-keyword {
+  color: #c6adff;
+}
+.cast-mapping .tok-string {
+  color: #89e8cc;
+}
+.cast-mapping .tok-number {
+  color: #ffcc91;
+}
+.cast-mapping .tok-typeName,
+.cast-mapping .tok-variableName {
+  color: #91cfff;
+}
+.cast-mapping .tok-comment {
+  color: #adb1c6;
+}
+@media (min-width: 851px) {
+  .cast-trace {
+    width: clamp(310px, 28vw, 425px);
+  }
+}
+@media (max-width: 850px) {
+  .cast-trace.has-mapping {
+    height: 49%;
+    grid-template-rows: auto minmax(0, 1fr) 65px;
+  }
+  .cast-trace.has-mapping > section {
+    margin-top: 0;
+    padding-top: 4px;
+  }
+  .cast .stage {
+    min-height: 0;
+  }
+}

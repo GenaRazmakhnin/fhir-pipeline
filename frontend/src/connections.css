@@ -1,0 +1,40 @@
+.connections summary {
+  cursor: pointer;
+  color: var(--purple);
+  font-weight: 600;
+}
+.connections form {
+  margin-top: 16px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 14px;
+  font-size: 13px;
+  color: #555f79;
+}
+.connections .wide {
+  grid-column: 1 / -1;
+}
+.connections label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-weight: 550;
+}
+.connections select,
+.connections input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 9px;
+  border-radius: 7px;
+  font: inherit;
+}
+.connections code {
+  display: block;
+  color: #363355;
+  overflow-wrap: anywhere;
+}
+.ms .fhir-endpoint {
+  overflow-wrap: anywhere;
+}

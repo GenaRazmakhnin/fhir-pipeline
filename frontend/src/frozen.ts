@@ -14,7 +14,7 @@ const config = z.object({
   pass: z.boolean().optional(),
   profile: text.optional(),
   declare: z.boolean().optional(),
-  connection: z.enum(["default", "aidbox"]).optional(),
+  connection: z.string().regex(/^(default|aidbox|fhir-[a-f0-9]{32})$/).optional(),
   archive: checksum.optional(),
   contract: z
     .object({

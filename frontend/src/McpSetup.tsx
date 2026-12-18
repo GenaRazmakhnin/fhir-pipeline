@@ -1,4 +1,4 @@
-import {Link} from "react-router";
+import { Link } from "react-router";
 import { StudioBar } from "./StudioBar";
 import { useEffect, useState } from "react";
 import {
@@ -77,6 +77,34 @@ export function McpSetup() {
           </button>
         </div>
         <section>
+          <h2>Built-in MCP · Projects &amp; Live</h2>
+          <p>
+            Start the API on the host. The same binary connects a local client
+            to the running server on macOS and Linux. Run from the repository
+            root or set an absolute path.
+          </p>
+          <Snippet
+            text={
+              '[mcp_servers.fhir_studio]\ncommand = "./backend/target/debug/fhir-pipeline-api"\nargs = ["mcp"]'
+            }
+          />
+          <p>
+            Preview a file with <b>run_live_mapping</b>. Open Live on the
+            viewing computer to follow the steps, FML and field explanations. No
+            pairing needed. Analysis and validation use the local Node 24 and
+            WASM runtime.
+          </p>
+          <details>
+            <summary>Optional HTTP transport</summary>
+            <p>
+              Set PIPELINE_MCP_TOKEN on the host before starting the API. Use a
+              random secret of at least 32 printable ASCII characters without
+              spaces. Connect a local client to http://127.0.0.1:3000/mcp with a
+              Bearer token. HTTP MCP is disabled by default.
+            </p>
+          </details>
+        </section>
+        <section>
           <h2>Analyze a folder without pairing</h2>
           <p>
             Start the MCP client on the API host. Ask it to create a project for
@@ -90,85 +118,82 @@ export function McpSetup() {
             run_frozen for a saved pipeline.
           </p>
         </section>
-        <p>
-          Connect an external client to one open decision table. The API check
-          only tests the backend. Pairing status appears in the selected tab.
-        </p>
-        <section>
-          <h2>
-            <Terminal /> 1. Choose a client on the laptop
-          </h2>
-          <div className="ms-row">
-            {["Codex", "Guided demo"].map((name, i) => (
-              <button
-                key={name}
-                aria-pressed={demo === !!i}
-                onClick={() => choose(!!i)}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
+        <details>
+          <summary>Optional extension · Pair a decision table</summary>
           <p>
-            {demo
-              ? "Run this from the project root with Node 24. Keep the terminal open. The script prints a one-time code and compares four policies after pairing."
-              : "Open the repository as a trusted Codex project. Its .codex/config.toml already contains this configuration. Run open_live in that MCP session to get a one-time code."}
+            Connect an external client to one open decision table. The API check
+            only tests the backend. Pairing status appears in the selected tab.
           </p>
-          <Snippet
-            key={String(demo)}
-            text={demo ? "node scripts/live-demo.mjs" : config}
-          />
-        </section>
-        <section>
-          <h2>
-            <Monitor /> 2. Pair the presenting browser
-          </h2>
-          <p>
-            Open this link on the screen you want to present. Paste the code in
-            Live MCP and click Connect within five minutes. The code works once.
-          </p>
-          <Snippet text={url} />
-          {["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) && (
+          <section>
+            <h2>
+              <Terminal /> 1. Choose a client on the laptop
+            </h2>
+            <div className="ms-row">
+              {["Codex", "Guided demo"].map((name, i) => (
+                <button
+                  key={name}
+                  aria-pressed={demo === !!i}
+                  onClick={() => choose(!!i)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
             <p>
-              For another computer, replace localhost with the laptop’s
-              reachable LAN address.
+              {demo
+                ? "Run this from the project root with Node 24. Keep the terminal open. The script prints a one-time code and compares four policies after pairing."
+                : "Open the repository as a trusted Codex project. The repository includes this extension for the decision editor. Run open_live in that MCP session to get a one-time code."}
             </p>
-          )}
-          <a
-            className="primary"
-            href="?profiles&live"
-            target="_blank"
-            rel="noopener"
-          >
-            Open Observation demo <ArrowRight size={16} />
-          </a>
-        </section>
-        <section>
-          <h2>
-            <ShieldCheck /> 3. Review access
-          </h2>
-          <p>
-            <b>inspect_live</b> returns the draft revision and aggregate
-            validation counts. <b>preview_live</b> tests Unique, First or
-            Collect against the current draft. Choose Use preview to accept a
-            change locally.
-          </p>
-          <p>
-            Closing the editor or choosing Disconnect revokes access. Pairing
-            lasts up to one hour. Other server tools can access the configured
-            source directory independently. Use synthetic data on a trusted LAN
-            over HTTP.
-          </p>
-        </section>
-        <section>
-          <h2>Project broadcasts</h2>
-          <p>
-            Open Live in a saved project on the viewing computer. Ask the
-            agent to run <b>run_live_mapping</b> with the snapshot, file index
-            and workflow revision. No pairing is needed for this preview.
-            History includes FML and explanations. Keep patient values out of both.
-          </p>
-        </section>
+            <Snippet
+              key={String(demo)}
+              text={demo ? "node scripts/live-demo.mjs" : config}
+            />
+          </section>
+          <section>
+            <h2>
+              <Monitor /> 2. Pair the presenting browser
+            </h2>
+            <p>
+              Open this link on the screen you want to present. Paste the code
+              in Live MCP and click Connect within five minutes. The code works
+              once.
+            </p>
+            <Snippet text={url} />
+            {["localhost", "127.0.0.1", "[::1]"].includes(
+              location.hostname
+            ) && (
+              <p>
+                For another computer, replace localhost with the laptop’s
+                reachable LAN address.
+              </p>
+            )}
+            <a
+              className="primary"
+              href="?profiles&live"
+              target="_blank"
+              rel="noopener"
+            >
+              Open Observation demo <ArrowRight size={16} />
+            </a>
+          </section>
+          <section>
+            <h2>
+              <ShieldCheck /> 3. Review access
+            </h2>
+            <p>
+              <b>inspect_live</b> returns the draft revision and aggregate
+              validation counts. <b>preview_live</b> tests Unique, First or
+              Collect against the current draft. Choose Use preview to accept a
+              change locally.
+            </p>
+            <p>
+              Closing the editor or choosing Disconnect revokes access. Pairing
+              lasts up to one hour. Other server tools can access the configured
+              source directory independently. Use synthetic data on a trusted
+              LAN over HTTP.
+            </p>
+          </section>
+        </details>
       </article>
     </div>
   );

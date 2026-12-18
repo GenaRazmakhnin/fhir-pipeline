@@ -144,6 +144,10 @@ test("server replay applies frozen FML, validates and omits the delivery step", 
   assert.equal(frames[0].state, "running");
   assert.equal(frames.at(-1).after.errors, 0);
   assert.equal(frames.at(-1).draft.map, args.draft.map);
+  const draft = frames.at(-1).draft;
+  assert.equal(draft.basis, "same");
+  assert.equal(frames[draft.step - 1].draft, undefined);
+  assert.equal(frames[draft.step].steps.at(-1).title, "MCP proposes FML");
   assert.equal(frames.at(-1).steps.some(s => s.node === "server"), false);
   assert.equal(JSON.stringify(frames).includes(row.person.family), false);
   const stopped = await broadcast(async () => { throw Error("stale source"); });

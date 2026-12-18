@@ -175,7 +175,11 @@ export async function runBroadcast(
   async function step(node, title, detail = "", error = false) {
     frame.steps.push({ node: node.id, title, detail, error });
     await publish();
-    if (paceMs) await delay(paceMs);
+    // Leave the explanation on screen long enough to read during a demo.
+    if (paceMs)
+      await delay(
+        frame.draft?.step === frame.steps.length - 1 ? paceMs * 3 : paceMs
+      );
   }
   let before,
     output,
@@ -222,6 +226,14 @@ export async function runBroadcast(
           if (candidate) {
             frame.draft = {
               map: candidate.code,
+              step: frame.steps.length,
+              basis: state.pass
+                ? "pass"
+                : !state.map
+                ? "new"
+                : state.map.trim() === candidate.code
+                ? "same"
+                : "replacement",
               decisions: candidate.decisions,
             };
             const decision = candidate.decisions.find(
