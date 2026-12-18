@@ -401,11 +401,42 @@ export function Folder({
     (a, b) =>
       level(a) - level(b) || b.errors - a.errors || b.checked - a.checked,
   );
+  // Explicit demo links follow one file once. Applying a draft remains manual.
+  const followed = useRef(false);
+  const params = new URLSearchParams(window.location.search);
+  const follow = params.has("analyze") ? params.get("review") : null;
+  useEffect(() => {
+    if (
+      !follow ||
+      followed.current ||
+      !report ||
+      rt.scan.folder ||
+      rt.busy ||
+      rt.frozen ||
+      proposal?.file !== follow ||
+      !report.files.some((f) => f.path === follow && !f.problem)
+    )
+      return;
+    followed.current = true;
+    rt.mapFile(source, follow);
+  }, [follow, report, proposal, rt, source]);
   const total = (key: "records" | "checked" | "errors" | "warnings") =>
     files.reduce((n, f) => n + f[key], 0);
   return (
     <div className="qa">
       <DirectoryPicker rt={rt} source={source} />
+      {follow && !rt.scan.folder && !followed.current && (
+        <div className="audit-entry">
+          <b>Live MCP review · {follow}</b>
+          <p>
+            {!report
+              ? "Analyzing sources…"
+              : !report.files.some((f) => f.path === follow && !f.problem)
+                ? "File unavailable for review."
+                : "Waiting for a matching proposal. The graph will test it locally. Applying changes requires approval."}
+          </p>
+        </div>
+      )}
       <h3>Directory assessment</h3>
       <p>
         Inspect structure, types and field coverage. Run R4 checks for detected
