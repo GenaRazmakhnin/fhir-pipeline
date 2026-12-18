@@ -1,3 +1,4 @@
+import { useEditorQuery } from "./EditorRoute";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { Radio, Unplug } from "lucide-react";
 import { checkProfiles } from "./profiles";
@@ -54,7 +55,7 @@ function Compare({
   select: (p: Preview) => void;
 }) {
   const [running, start] = useState(
-    new URLSearchParams(location.search).has("compare")
+    useEditorQuery().has("compare")
   );
   const [rows, set] = useState<Preview[]>([]);
   const [error, fail] = useState(false);

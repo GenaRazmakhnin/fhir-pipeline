@@ -345,3 +345,15 @@
     display: none;
   }
 }
+@media (max-width: 780px) {
+  .ps-file-list button.ps-item {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;
+    gap:5px 9px;
+  }
+  .ps-file-list button.ps-item > div {grid-column:2}
+  .ps-file-list button.ps-item > svg:last-child {grid-area:1 / 3}
+  .ps-file-list button.ps-item > small {grid-area:2 / 3; margin:0}
+  .ps-file-list button.ps-item > span {grid-column:2}
+  .ps-file-list button.ps-item > span:last-of-type {grid-column:2 / -1}
+}

@@ -1,3 +1,4 @@
+import {Link} from "react-router";
 import { StudioBar } from "./StudioBar";
 import { useEffect, useState } from "react";
 import {
@@ -69,7 +70,7 @@ export function McpSetup() {
           <div>
             <small>SETTINGS / INTEGRATIONS</small>
             <h1>Live MCP</h1>
-            <a href="?settings">FHIR connections</a>
+            <Link to="?settings">FHIR connections</Link>
           </div>
           <button className="minor" onClick={check}>
             <RefreshCw /> Pipeline API · {state}

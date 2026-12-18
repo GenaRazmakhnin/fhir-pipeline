@@ -1,3 +1,4 @@
+import { useEditorQuery } from "./EditorRoute";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Download, ScanSearch, X, Maximize2 } from "lucide-react";
@@ -430,7 +431,7 @@ export function Folder({
   );
   // Explicit demo links follow one file once. Applying a draft remains manual.
   const followed = useRef(false);
-  const params = new URLSearchParams(window.location.search);
+  const params = useEditorQuery();
   const follow = params.has("analyze") ? params.get("review") : null;
   useEffect(() => {
     if (

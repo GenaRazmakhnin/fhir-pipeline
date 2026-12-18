@@ -21,7 +21,8 @@
     "lucide-react": "^1.94.0",
     "papaparse": "^5.7.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-router": "^7.18.8"
   },
   "devDependencies": {
     "@types/papaparse": "^5.5.3",

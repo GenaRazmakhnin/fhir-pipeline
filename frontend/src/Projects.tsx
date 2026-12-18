@@ -1,5 +1,7 @@
+import { Link, useSearchParams, useNavigate } from "react-router";
 import { Findings } from "./Findings";
-import { StudioBar, projectLink, reportTab } from "./StudioBar";
+import { StudioBar } from "./StudioBar";
+import { projectLink, reportTab as getTab } from "./routes";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowRight,
@@ -52,9 +54,6 @@ type Project = {
 type Snapshot = Omit<Assessment, "files"> & {
   files: (FileReport & { hash?: string })[];
 };
-const query = new URLSearchParams(location.search),
-  id = query.get("project"),
-  pin = Number(query.get("run"));
 const date = (s: string) =>
   new Date(s).toLocaleString("en-GB", {
     day: "numeric",
@@ -77,6 +76,7 @@ function badge(r?: Run) {
   return <span className={"ps-badge " + status}>{status}</span>;
 }
 function Create({ close }: { close: () => void }) {
+  const navigate = useNavigate();
   const ref = useRef<HTMLDialogElement>(null);
   const [error, fail] = useState(""),
     [busy, set] = useState(false);
@@ -97,7 +97,7 @@ function Create({ close }: { close: () => void }) {
           try {
             const p = await request("projects", { name, folder });
             await request("projects/" + p.id + "/runs", {});
-            location.assign("?project=" + p.id);
+            navigate("?project=" + p.id);
           } catch (e) {
             fail(e instanceof Error ? e.message : "Could not create project");
             set(false);
@@ -148,6 +148,11 @@ function Create({ close }: { close: () => void }) {
 }
 
 export function Projects() {
+  const navigate = useNavigate();
+  const [query] = useSearchParams();
+  const id = query.get("project"),
+    pin = Number(query.get("run")),
+    reportTab = getTab(query);
   const [data, set] = useState<{ configured: boolean; projects: Project[] }>(),
     [runs, history] = useState<Run[]>([]),
     [creating, open] = useState(false),
@@ -198,7 +203,7 @@ export function Projects() {
           (running ? "/" + latest.id + "/cancel" : ""),
         {}
       );
-      if (pin) location.assign("?project=" + p.id);
+      if (pin) navigate("?project=" + p.id);
       else bump((t) => t + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Request failed");
@@ -240,7 +245,7 @@ export function Projects() {
               {data.projects.length ? (
                 <div className="ps-list">
                   {data.projects.map((p) => (
-                    <a key={p.id} href={"?project=" + p.id}>
+                    <Link key={p.id} to={"?project=" + p.id}>
                       <i>
                         <FolderOpen />
                       </i>
@@ -263,7 +268,7 @@ export function Projects() {
                       </span>
                       {badge(p.latest)}
                       <ChevronRight />
-                    </a>
+                    </Link>
                   ))}
                 </div>
               ) : (
@@ -278,21 +283,21 @@ export function Projects() {
               )}
             </div>
             <div className="ps-links">
-              <a href="?sources">
+              <Link to="?sources">
                 Private browser analysis <ArrowUpRight />
-              </a>
-              <a href="?profiles&live&compare">
+              </Link>
+              <Link to="?profiles&live&compare">
                 Observation demo <ArrowUpRight />
-              </a>
-              <a href="?mcp">
+              </Link>
+              <Link to="?mcp">
                 Connect MCP <ArrowUpRight />
-              </a>
+              </Link>
             </div>
             {creating && <Create close={() => open(false)} />}
           </>
         ) : !p ? (
           <p>
-            Project unavailable. <a href="/">All projects</a>
+            Project unavailable. <Link to="/">All projects</Link>
           </p>
         ) : (
           <>
@@ -334,7 +339,7 @@ export function Projects() {
                 Run #{latest.id} cancelled. Earlier snapshots are unchanged.
               </p>
             )}
-            <Workspace project={p} runs={runs} />
+            <Workspace key={pin} project={p} runs={runs} />
           </>
         )}
       </article>
@@ -342,7 +347,10 @@ export function Projects() {
   );
 }
 function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
-  const tab = reportTab,
+  const [query] = useSearchParams();
+  const navigate = useNavigate();
+  const pin = Number(query.get("run"));
+  const tab = getTab(query),
     [focus, inspect] = useState<string>(),
     [report, set] = useState<Snapshot>(),
     [error, fail] = useState(""),
@@ -423,7 +431,10 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
         <>
           <div className="ps-box ps-list">
             {versions.map((v) => (
-              <a key={v.revision} href={link + "&editor&version=" + v.revision}>
+              <Link
+                key={v.revision}
+                to={link + "&editor&version=" + v.revision}
+              >
                 <i>
                   <Workflow />
                 </i>
@@ -434,7 +445,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                   <small>{date(v.created)}</small>
                 </div>
                 <ChevronRight />
-              </a>
+              </Link>
             ))}
             {!versions.length && (
               <p>
@@ -454,7 +465,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
       ) : tab === "Runs" ? (
         <div className="ps-box ps-list">
           {runs.map((r) => (
-            <a key={r.id} href={r.summary ? link + "&run=" + r.id : link}>
+            <Link key={r.id} to={r.summary ? link + "&run=" + r.id : link}>
               <i>
                 <History />
               </i>
@@ -469,7 +480,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               </span>
               {badge(r)}
               <ChevronRight />
-            </a>
+            </Link>
           ))}
           {!runs.length && <p>No runs yet</p>}
         </div>
@@ -489,7 +500,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
             <span>
               Snapshot #{run.id} · {date(report.time)} ·{" "}
               {run.origin === "mcp" ? "MCP" : "Studio"}{" "}
-              {pin > 0 && <a href={link}>Follow latest →</a>}
+              {pin > 0 && <Link to={link}>Follow latest →</Link>}
             </span>
             <Pdf report={report} />
           </div>
@@ -548,7 +559,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                 <button
                   className="minor"
                   onClick={() =>
-                    location.assign(projectLink(project.id, "Files"))
+                    navigate(projectLink(project.id, "Files", query))
                   }
                 >
                   <Files />
@@ -567,7 +578,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
             </>
           ) : (
             <>
-              <div className="ps-box">
+              <div className="ps-box ps-file-list">
                 {files.map((f) => (
                   <button
                     className="ps-item"
@@ -614,7 +625,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
                   ? async (path) => {
                       const index = files.findIndex((f) => f.path === path);
                       if (index < 0 || !files[index].hash) throw Error();
-                      location.assign(
+                      navigate(
                         "?editor&project=" +
                           project.id +
                           "&run=" +

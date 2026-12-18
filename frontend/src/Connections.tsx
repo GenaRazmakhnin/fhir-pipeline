@@ -1,3 +1,4 @@
+import {Link} from "react-router";
 import { StudioBar } from "./StudioBar";
 import { useState, useEffect } from "react";
 import { request } from "./inventory";
@@ -57,10 +58,10 @@ export function Connections() {
         <small>SETTINGS</small>
         <h1>Connections</h1>
         <div className="ms-row">
-          <a className="minor" href="?settings">
+          <Link className="minor" to="?settings">
             FHIR servers
-          </a>
-          <a href="?mcp">MCP setup</a>
+          </Link>
+          <Link to="?mcp">MCP setup</Link>
         </div>
         <p>
           Choose a connection in the FHIR Server block. Testing reads metadata

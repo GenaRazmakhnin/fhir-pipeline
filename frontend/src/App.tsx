@@ -1,3 +1,6 @@
+import { Link, useLocation, useBlocker } from "react-router";
+import { EditorRoute, useEditorQuery } from "./EditorRoute";
+import { editorRoute, isSourceView } from "./routes";
 import { Review } from "./Findings";
 import { StudioBar } from "./StudioBar";
 import { Connections } from "./Connections";
@@ -15,7 +18,14 @@ import { Inspector } from "./inspect";
 import { useRuntime } from "./runtime";
 import { Activity } from "./blocks";
 import { Play } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+} from "react";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -56,18 +66,11 @@ import {
 } from "./blocks";
 import "./style.css";
 
-const params = new URLSearchParams(location.search);
-const profiles = params.has("profiles");
-const sources =
-  profiles ||
-  params.has("sources") ||
-  params.has("analyze") ||
-  params.has("demo");
 const storageKey = "fhir-pipeline:draft:v4";
 const fit = { padding: 48, maxZoom: 0.94 };
 const dragKey = "application/x-pipeline-block";
 
-function load(): Pipeline {
+function load(profiles: boolean, sources: boolean): Pipeline {
   if (profiles) return { ...starter(), title: "Observation profiles" };
   if (sources) return { ...starter(), title: "Source assessment" };
   try {
@@ -184,7 +187,14 @@ function Zoom() {
 }
 
 function Studio({ workspace }: { workspace?: OpenProject }) {
-  const [graph, set] = useState(() => workspace?.graph ?? load());
+  const params = useEditorQuery();
+  const profiles = params.has("profiles"),
+    sources = isSourceView(params);
+  const route = useLocation();
+  const foreground = editorRoute(route.search) !== null;
+  const [graph, set] = useState(
+    () => workspace?.graph ?? load(profiles, sources)
+  );
   const [rev, setRev] = useState(workspace?.head ?? 0);
   const [saving, store] = useState(false);
   const [savedVersion, version] = useState(workspace?.revision ?? 0);
@@ -219,28 +229,46 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
     settings: string;
     frozen: boolean;
   } | null>(null);
+  function unsaved() {
+    if (!workspace) return false;
+    const baseline = checkpoint.current;
+    try {
+      if (
+        snapshot(graph) === (baseline?.layout ?? snapshot(workspace.graph)) &&
+        rt.frozen === (baseline?.frozen ?? workspace.frozen) &&
+        serializeFrozen(graph, rt.records) ===
+          (baseline?.settings ??
+            serializeFrozen(workspace.graph, workspace.settings))
+      )
+        return false;
+    } catch {
+      /* Preserve edits even when the draft is incomplete. */
+    }
+    return true;
+  }
+  const blocker = useBlocker(({ nextLocation }) => {
+    const next = editorRoute(nextLocation.search);
+    return !!next && next !== "?" + params && (saving || unsaved());
+  });
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    if (
+      !saving &&
+      confirm("Replace the open pipeline and discard unsaved edits?")
+    )
+      blocker.proceed();
+    else blocker.reset();
+  }, [blocker, saving]);
   useEffect(() => {
     if (!workspace) return;
     const guard = (event: BeforeUnloadEvent) => {
-      const baseline = checkpoint.current;
-      try {
-        if (
-          snapshot(graph) === (baseline?.layout ?? snapshot(workspace.graph)) &&
-          rt.frozen === (baseline?.frozen ?? workspace.frozen) &&
-          serializeFrozen(graph, rt.records) ===
-            (baseline?.settings ??
-              serializeFrozen(workspace.graph, workspace.settings))
-        )
-          return;
-      } catch {
-        /* Preserve edits even when the draft is incomplete. */
-      }
+      if (!saving && !unsaved()) return;
       event.preventDefault();
       event.returnValue = true;
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
-  }, [workspace, graph, rt.records, rt.frozen]);
+  }, [workspace, graph, rt.records, rt.frozen, saving]);
   async function saveProject() {
     if (!workspace) return;
     store(true);
@@ -456,15 +484,15 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
           </div>
         )}
         {workspace ? null : sources ? (
-          <a href="?editor">Editor</a>
+          <Link to="?editor">Editor</Link>
         ) : (
           <a href="?sources" target="_blank" rel="noopener">
             Sources
           </a>
         )}
         {profiles && !locked && (
-          <a
-            href={
+          <Link
+            to={
               params.get("profiles") === "valid"
                 ? "?profiles"
                 : "?profiles=valid"
@@ -473,7 +501,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
             {params.get("profiles") === "valid"
               ? "Test issues"
               : "Valid sample"}
-          </a>
+          </Link>
         )}
         {!workspace && analysis && (
           <button
@@ -682,7 +710,9 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
                 fitViewOptions={fit}
                 minZoom={0.15}
                 maxZoom={2}
-                deleteKeyCode={locked ? null : ["Backspace", "Delete"]}
+                deleteKeyCode={
+                  !foreground || locked ? null : ["Backspace", "Delete"]
+                }
                 edgesReconnectable={false}
                 onNodesChange={(changes) =>
                   set((g) => ({ ...g, nodes: changes.applyTo(g.nodes) }))
@@ -763,6 +793,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
 }
 
 function ProjectEditor({ id }: { id: string }) {
+  const params = useEditorQuery();
   const [loaded, load] = useState<OpenProject>(),
     [error, fail] = useState("");
   useEffect(() => {
@@ -777,28 +808,66 @@ function ProjectEditor({ id }: { id: string }) {
     return () => {
       stop = true;
     };
-  }, [id]);
+  }, [id, params]);
   return loaded ? (
     <Studio workspace={loaded} />
   ) : (
     <div className="ps">
       <article>
         {error || "Loading project…"}
-        <a href={"?project=" + encodeURIComponent(id)}>Back to project</a>
+        <Link to={"?project=" + encodeURIComponent(id)}>Back to project</Link>
       </article>
     </div>
   );
 }
 export default function App() {
-  if (params.has("settings")) return <Connections />;
-  if (params.has("mcp")) return <McpSetup />;
-  if (!sources && !params.has("editor") && !params.has("coverage"))
-    return <Projects />;
+  const { search } = useLocation();
+  const query = new URLSearchParams(search);
+  const current = editorRoute(search);
+  const [last, remember] = useState(current);
+  useLayoutEffect(() => {
+    if (current) remember(current);
+  }, [current]);
+  const editor = current ?? last;
+  const params = useMemo(() => new URLSearchParams(editor ?? ""), [editor]);
   const id = params.get("project");
-
+  const container = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (current || !container.current) return;
+    // Back/forward can switch pages while a native modal is in the top layer.
+    for (const dialog of container.current.querySelectorAll<HTMLDialogElement>(
+      "dialog[open]"
+    )) {
+      dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+      dialog.close();
+    }
+    for (const popup of container.current.querySelectorAll<HTMLElement>(
+      ":popover-open"
+    ))
+      popup.hidePopover();
+  }, [current]);
   return (
-    <ReactFlowProvider>
-      {id ? <ProjectEditor id={id} /> : <Studio />}
-    </ReactFlowProvider>
+    <EditorRoute.Provider value={params}>
+      {editor && (
+        <div
+          ref={container}
+          className="editor-route"
+          aria-hidden={!current}
+          inert={!current}
+        >
+          <ReactFlowProvider key={editor}>
+            {id ? <ProjectEditor id={id} /> : <Studio />}
+          </ReactFlowProvider>
+        </div>
+      )}
+      {!current &&
+        (query.has("settings") ? (
+          <Connections />
+        ) : query.has("mcp") ? (
+          <McpSetup />
+        ) : (
+          <Projects key={query.get("project")} />
+        ))}
+    </EditorRoute.Provider>
   );
 }

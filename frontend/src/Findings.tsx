@@ -1,3 +1,5 @@
+import { Link } from "react-router";
+import { useEditorQuery } from "./EditorRoute";
 import { reviewKey } from "./reviewKey";
 import { request } from "./inventory";
 import { useEffect, useMemo, useState } from "react";
@@ -98,10 +100,10 @@ export function Findings({
                     File report
                   </button>
                   {link && !file.problem && (
-                    <a href={link + "&file=" + index + "&finding=" + i}>
+                    <Link to={link + "&file=" + index + "&finding=" + i}>
                       <Workflow />
                       Review in pipeline
-                    </a>
+                    </Link>
                   )}
                 </div>
               </div>
@@ -132,7 +134,7 @@ export function Review({
   workspace: OpenProject;
   rt: Runtime;
 }) {
-  const query = new URLSearchParams(location.search);
+  const query = useEditorQuery();
   const file = workspace.report?.files[Number(query.get("file"))];
   const issue = file?.findings[Number(query.get("finding"))];
   const source = workspace.graph.nodes.find((n) => n.data.kind === "directory");

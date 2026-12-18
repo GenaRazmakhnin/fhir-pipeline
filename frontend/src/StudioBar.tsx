@@ -1,3 +1,6 @@
+import { Link, useSearchParams } from "react-router";
+import { projectLink, projectTabs as tabs } from "./routes";
+import { useEditorQuery } from "./EditorRoute";
 import {
   FolderOpen,
   Layers,
@@ -7,21 +10,6 @@ import {
 } from "lucide-react";
 import "./studioBar.css";
 
-const tabs = ["Overview", "Pipeline", "Files", "Runs", "Versions"] as const;
-const query = new URLSearchParams(location.search);
-export const reportTab =
-  tabs.find((t) => t !== "Pipeline" && t.toLowerCase() === query.get("tab")) ??
-  "Overview";
-
-export function projectLink(id: string, tab: (typeof tabs)[number]) {
-  const params = new URLSearchParams({ project: id });
-  const run = query.get("run");
-  if (run && /^\d+$/.test(run)) params.set("run", run);
-  if (tab === "Pipeline") params.set("editor", "");
-  else if (tab !== "Overview") params.set("tab", tab.toLowerCase());
-  return "?" + params;
-}
-
 export function StudioBar({
   project,
   active,
@@ -29,59 +17,59 @@ export function StudioBar({
   project?: { id: string; name: string };
   active: (typeof tabs)[number] | "Projects" | "Editor" | "Settings";
 }) {
+  const [query] = useSearchParams();
+  const editor = useEditorQuery();
   const current = (name: string) => (active === name ? "page" : undefined);
   return (
     <div className="studio-bar">
-      <a className="sb-home" href="/" aria-label="Pipeline Studio">
+      <Link className="sb-home" to="/" aria-label="Pipeline Studio">
         <span>
           <Layers />
         </span>
         <strong>Pipeline Studio</strong>
-      </a>
-      <a
+      </Link>
+      <Link
         className="sb-projects"
-        href="/"
+        to="/"
         aria-label="Projects"
         aria-current={current("Projects")}
       >
         <FolderOpen />
         <span>Projects</span>
-      </a>
+      </Link>
       {project ? (
         <>
           <ChevronRight className="sb-arrow" />
           <b title={project.name}>{project.name}</b>
           <div role="navigation" aria-label="Project" className="sb-tabs">
             {tabs.map((t) => (
-              <a
+              <Link
                 key={t}
-                onClick={
-                  t === active ? (event) => event.preventDefault() : undefined
-                }
-                href={projectLink(project.id, t)}
+                replace={t === active}
+                to={projectLink(project.id, t, query, editor)}
                 aria-current={current(t)}
               >
                 {t === "Pipeline" && <Workflow />}
                 {t}
-              </a>
+              </Link>
             ))}
           </div>
         </>
       ) : (
-        <a href="?editor" aria-current={current("Editor")}>
+        <Link to="?editor" aria-current={current("Editor")}>
           <Workflow />
           Editor
-        </a>
+        </Link>
       )}
-      <a
+      <Link
         className="sb-settings"
-        href="?settings"
+        to="?settings"
         aria-label="Settings"
         aria-current={current("Settings")}
       >
         <Settings2 />
         <span>Settings</span>
-      </a>
+      </Link>
     </div>
   );
 }

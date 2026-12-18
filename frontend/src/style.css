@@ -634,3 +634,15 @@ main {
 .studio .stage .card .glyph svg {width:17px;height:17px}
 .studio .stage .qa-trace:not(.profile-trace) {height:auto;top:161px;gap:9px;font-size:14px;box-shadow:none;border-radius:10px;padding:15px 17px}
 .studio .stage .qa-trace:not(.profile-trace) strong {font-size:19px}
+/* Keep the canvas measured while browsing reports, including its pan and zoom. */
+.editor-route[aria-hidden="true"] {
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+}
+/* React Flow sets visibility on individual nodes after measuring them. */
+.editor-route[aria-hidden="true"] * {
+  visibility: hidden !important;
+}

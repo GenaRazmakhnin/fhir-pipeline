@@ -1,3 +1,4 @@
+import { useEditorQuery } from "./EditorRoute";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { Grid3X3, X, Search, ShieldCheck, Download } from "lucide-react";
 import { compare, completeness, type Group } from "./completeness";
@@ -71,7 +72,7 @@ function useReport(path: string, data: unknown, enabled = true) {
   return { value, error };
 }
 export function CoverageButton(props: Props) {
-  const params = new URLSearchParams(location.search);
+  const params = useEditorQuery();
   const [open, show] = useState(!!props.launch && params.has("coverage"));
   return (
     <>
@@ -99,13 +100,14 @@ function Heatmap({
   close,
   launch,
 }: Props & { close: () => void }) {
+  const params = useEditorQuery();
   const dialog = useRef<HTMLDialogElement>(null);
   const [files, list] = useState<string[]>([]);
   const [path, pick] = useState(file || ""),
     [base, compareTo] = useState(
       before === undefined
         ? launch
-          ? (new URLSearchParams(location.search).get("baseline") ?? "")
+          ? (params.get("baseline") ?? "")
           : ""
         : "original",
     );

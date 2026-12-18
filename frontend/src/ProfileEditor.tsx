@@ -1,3 +1,4 @@
+import { useEditorQuery } from "./EditorRoute";
 import { PathEditor } from "./PathEditor";
 import { resolveConditions } from "./conditions";
 import { useState, useRef, useEffect, useMemo } from "react";
@@ -1569,8 +1570,8 @@ export function ProfileEditor(props: Props) {
   const [open, show] = useState(false);
   const { policy, disabled } = props;
   const opened = useRef(false);
+  const q = useEditorQuery();
   useEffect(() => {
-    const q = new URLSearchParams(location.search);
     if (
       !opened.current &&
       !disabled &&
