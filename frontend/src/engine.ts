@@ -195,6 +195,50 @@ function calendarDate(date: string) {
   );
 }
 
+function administrativeGender(value: unknown) {
+  return (
+    typeof value === "string" &&
+    ["male", "female", "other", "unknown"].includes(value)
+  );
+}
+
+// Only send a format assertion if all observed, non-null values pass locally.
+export function formatHints(input: unknown) {
+  const hints = new Map<string, string>();
+  function visit(value: unknown, path: string, depth: number) {
+    if (depth > 24 || path.length > 100) return;
+    if (Array.isArray(value)) {
+      for (const child of value) visit(child, path + "[]", depth + 1);
+      return;
+    }
+    if (!object(value)) return;
+    for (const [key, v] of Object.entries(value)) {
+      if (v == null || !/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)) continue;
+      const next = path + "." + key;
+      if (hints.get(next) === "") continue;
+      const k = key.toLowerCase().replaceAll("_", "");
+      if (["dob", "birthdate", "dateofbirth"].includes(k))
+        hints.set(
+          next,
+          typeof v === "string" && calendarDate(v) ? "FHIR date" : "",
+        );
+      else if (k === "gender")
+        hints.set(
+          next,
+          administrativeGender(v)
+            ? "FHIR R4 AdministrativeGender code syntax"
+            : "",
+        );
+      else visit(v, next, depth + 1);
+    }
+  }
+  visit(input, "$", 0);
+  return [...hints]
+    .filter(([, kind]) => kind)
+    .slice(0, 12)
+    .map(([path, kind]) => path + " · all observed values match " + kind);
+}
+
 export async function validate(
   input: unknown,
   ig?: Uint8Array,
@@ -258,10 +302,7 @@ export async function validate(
         }
       }
       if (r.resourceType === "Patient") {
-        if (
-          "gender" in r &&
-          !["male", "female", "other", "unknown"].includes(String(r.gender))
-        ) {
+        if ("gender" in r && !administrativeGender(r.gender)) {
           issues.push({
             severity: "error",
             path: path + ".gender",

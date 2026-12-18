@@ -51,11 +51,13 @@ import {
 import "./style.css";
 
 const demo = demoJob(new URLSearchParams(location.search).get("demo"));
+const sources = !demo && new URLSearchParams(location.search).has("sources");
 const storageKey = "fhir-pipeline:draft:v4";
 const fit = { padding: 48, maxZoom: 1.16 };
 const dragKey = "application/x-pipeline-block";
 
 function load(): Pipeline {
+  if (sources) return { ...starter(), title: "Map from sources" };
   if (demo)
     return {
       ...starter(),
@@ -178,7 +180,9 @@ function Studio() {
   const [graph, set] = useState(load);
   const [open, show] = useState(() => window.innerWidth > 800);
   const [saved, save] = useState(false);
-  const [editing, edit] = useState<string>();
+  const [editing, edit] = useState<string | undefined>(
+    sources ? "input" : undefined,
+  );
   const flow = useReactFlow<Block, Edge>();
   const canvas = useRef<HTMLElement>(null);
   const title = useRef<HTMLInputElement>(null);
@@ -224,7 +228,7 @@ function Studio() {
   }
   useEffect(() => {
     try {
-      if (demo) return;
+      if (demo || sources) return;
       localStorage.setItem(storageKey, json);
       save(true);
     } catch {
@@ -291,10 +295,19 @@ function Studio() {
         </button>
         <span className="status">
           {saved && <Check size={15} />}
-          {demo ? "Synthetic demo" : saved ? "Layout saved" : "Not saved"}
+          {sources
+            ? "Session only"
+            : demo
+              ? "Synthetic demo"
+              : saved
+                ? "Layout saved"
+                : "Not saved"}
         </span>
         {demo ? (
           <nav className="demo-links">
+            <a href="?sources" target="_blank" rel="noopener">
+              Map sources
+            </a>
             <a
               href="?demo=repair"
               aria-current={demo.demo === "repair" ? "page" : undefined}
@@ -314,6 +327,15 @@ function Studio() {
           </nav>
         ) : (
           <>
+            {sources ? (
+              <button disabled={!!rt.busy} onClick={() => edit("input")}>
+                Sources
+              </button>
+            ) : (
+              <a href="?sources" target="_blank" rel="noopener">
+                Map sources
+              </a>
+            )}
             <a href="?demo=repair" target="_blank" rel="noopener">
               Live demo
             </a>
@@ -398,7 +420,12 @@ function Studio() {
             </a>
             <button
               className="primary"
-              disabled={building || !!rt.busy || !nodes.length}
+              disabled={
+                building ||
+                !!rt.busy ||
+                !!rt.loop.session?.job.freshFile ||
+                !nodes.length
+              }
               onClick={start}
             >
               <Play />

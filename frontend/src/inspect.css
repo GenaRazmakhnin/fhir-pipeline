@@ -590,3 +590,44 @@ header .export:hover {
 .trace-code code:last-child {
   color: #83e5b7;
 }
+.files:has(.source-choice) {
+  max-height: 46vh;
+}
+.source-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+}
+.source-choice > button:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.source-choice button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-choice button svg {
+  flex: none;
+}
+.files .map-now {
+  background: #eeeaff;
+  color: #5743c9;
+  width: auto;
+  font-weight: 600;
+  font-size: 12px;
+}
+.files .map-now:hover {
+  background: #ded5ff;
+}
+.files .map-now svg {
+  color: inherit;
+}
+.map-help,
+.fresh-info {
+  line-height: 1.55;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+}

@@ -65,6 +65,7 @@ function RepairTrace({ rt }: { rt: Runtime }) {
         ? "ok"
         : "";
   const waiting = running && event?.agent;
+  const rules = s.calls.at(-1)?.decisions.filter((d) => d.action === "change");
   const needed = s.calls
     .at(-1)
     ?.decisions.find((d) => d.action === "needs_input" || d.needed);
@@ -118,6 +119,10 @@ function RepairTrace({ rt }: { rt: Runtime }) {
       {needed ? (
         <div className="trace-note">
           {needed.target} · {needed.needed}
+        </div>
+      ) : job.freshFile && rules?.length ? (
+        <div className="trace-note">
+          {rules.length} proposed · {rules[0].source} → {rules[0].target}
         </div>
       ) : hasDraft && (removed || added) ? (
         <div className="trace-code">
@@ -411,6 +416,11 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
           {running ? "Stop" : "Close"}
         </button>
       </div>
+      {session.job.freshFile && (
+        <div className="fresh-info">
+          <b>{session.job.freshFile}</b> · New FML from source schema
+        </div>
+      )}
       {!steps.length ? (
         <>
           {session.job.demo && (
@@ -578,16 +588,12 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
                   ))}
                 </div>
               )}
-              {!running &&
-                !rt.busy &&
-                a.report?.valid &&
-                (a.kept ?? 100) >= 100 &&
-                a.code !== session.job.code && (
-                  <button className="primary" onClick={rt.accept}>
-                    <ArrowUpRight />
-                    Use this draft
-                  </button>
-                )}
+              {!session.job.freshFile && rt.canAccept && (
+                <button className="primary" onClick={rt.accept}>
+                  <ArrowUpRight />
+                  Use this draft
+                </button>
+              )}
             </>
           )}
         </>

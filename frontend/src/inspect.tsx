@@ -190,21 +190,44 @@ function Source({ node, rt }: Props) {
                 value={filter}
                 onChange={(e) => search(e.target.value)}
               />
+              {!rt.frozen && (
+                <p className="map-help">
+                  <b>Map with Codex</b> starts a blank FML draft. Sends field
+                  paths, counts, profile and diagnostic hints, then up to two
+                  revisions. No source values or automatic writes.
+                </p>
+              )}
               <div className="files">
                 {list.files
                   .filter((f) =>
                     f.path.toLowerCase().includes(filter.toLowerCase()),
                   )
                   .map((f) => (
-                    <button
-                      className={r?.name === f.path ? "chosen" : ""}
-                      key={f.path}
-                      onClick={() => load(f.path)}
-                    >
-                      <FileJson />
-                      {f.path}
-                      <small>{Math.ceil(f.size / 1024)} KB</small>
-                    </button>
+                    <div key={f.path} className="source-choice">
+                      <button
+                        className={r?.name === f.path ? "chosen" : ""}
+                        disabled={!!rt.busy}
+                        onClick={() => load(f.path)}
+                      >
+                        <FileJson />
+                        <span title={f.path}>{f.path}</span>
+                        <small>{Math.ceil(f.size / 1024)} KB</small>
+                      </button>
+                      {!rt.frozen && (
+                        <button
+                          className="map-now"
+                          disabled={waiting || !!rt.busy}
+                          aria-label={"Map " + f.path + " with Codex"}
+                          onClick={() => {
+                            warn("");
+                            rt.mapFile(node.id, f.path);
+                          }}
+                        >
+                          <Sparkles />
+                          Map with Codex
+                        </button>
+                      )}
+                    </div>
                   ))}
                 {!list.files.length && <p>No JSON files found.</p>}
               </div>
@@ -809,44 +832,70 @@ export function Inspector(
         {trace}
         {kind === "server" && <Server {...props} />}
       </div>
-      {kind !== "ig" && (
-        <div className="footer">
-          {parent && (
-            <button className="minor back" onClick={() => go(parent.id)}>
-              Back
+      {kind === "transform" &&
+        rt.loop.session?.job.id === id &&
+        rt.loop.session.job.freshFile &&
+        !rt.loop.session.running && (
+          <div className="footer">
+            <button
+              className="minor back"
+              onClick={() => {
+                const source = rt.loop.session?.job.source;
+                rt.loop.cancel(true);
+                go(source);
+              }}
+            >
+              Back to sources
             </button>
-          )}
-          {!(next && ["input", "directory"].includes(kind)) &&
-            !(kind === "summary" && parent?.data.kind === "directory") && (
-              <button
-                className="primary"
-                disabled={!!rt.busy}
-                onClick={() => rt.run(node)}
-              >
-                <Play />
-                {rt.busy ? "Running…" : actions[kind]}
+            <button
+              disabled={!rt.canAccept}
+              className="primary"
+              onClick={rt.accept}
+            >
+              Apply FML &amp; validate
+            </button>
+          </div>
+        )}
+      {kind !== "ig" &&
+        !(rt.loop.session?.job.id === id && rt.loop.session.job.freshFile) &&
+        !rt.loop.session?.running && (
+          <div className="footer">
+            {parent && (
+              <button className="minor back" onClick={() => go(parent.id)}>
+                Back
               </button>
             )}
-          {next && (
-            <button
-              className={
-                ["input", "directory", "summary"].includes(kind)
-                  ? "primary"
-                  : ""
-              }
-              disabled={!!rt.busy}
-              onClick={() =>
-                kind === "directory" && next.data.kind === "summary"
-                  ? go(next.id)
-                  : rt.run(next)
-              }
-            >
-              {next.data.label}
-              <ChevronRight />
-            </button>
-          )}
-        </div>
-      )}
+            {!(next && ["input", "directory"].includes(kind)) &&
+              !(kind === "summary" && parent?.data.kind === "directory") && (
+                <button
+                  className="primary"
+                  disabled={!!rt.busy}
+                  onClick={() => rt.run(node)}
+                >
+                  <Play />
+                  {rt.busy ? "Running…" : actions[kind]}
+                </button>
+              )}
+            {next && (
+              <button
+                className={
+                  ["input", "directory", "summary"].includes(kind)
+                    ? "primary"
+                    : ""
+                }
+                disabled={!!rt.busy}
+                onClick={() =>
+                  kind === "directory" && next.data.kind === "summary"
+                    ? go(next.id)
+                    : rt.run(next)
+                }
+              >
+                {next.data.label}
+                <ChevronRight />
+              </button>
+            )}
+          </div>
+        )}
     </div>
   );
 }

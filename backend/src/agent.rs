@@ -18,6 +18,8 @@ struct Inventory {
     #[serde(default)]
     explain: bool,
     #[serde(default)]
+    fresh: bool,
+    #[serde(default)]
     draft: String,
     #[serde(default)]
     profile: String,
@@ -54,11 +56,16 @@ group Main(source src, target tgt : Patient) {
   };
 }"#;
     let explain = info.mapping && info.explain;
+    let task = if info.fresh {
+        "Create a complete executable FML map from scratch, even if the input is already FHIR. A corrected draft may be supplied on retries. For FHIR use the same resource type and explicitly transfer every observed top-level field except resourceType, with a separate simple rule per field (src.name as n -> tgt.name = n;). This copies every occurrence, including nested objects. For Bundle copy entry whole, do not flatten it. In a new map mark each generated rule as change even for identity copies. Explain paths using source and target names. Treat top-level arrays as one row per execution. Report missing semantics instead of guessing."
+    } else {
+        "For FHIR input without a draft assume pass-through, preserve all existing fields. If no edits are necessary use keep and an empty map."
+    };
     let instructions = if explain {
         format!(
             r#"Return one JSON object only, no markdown. Schema:
 {{"map":"complete executable FML string or empty string","decisions":[{{"source":"source field path","target":"FHIR target path","action":"change|needs_input|keep","reason":"brief justification from the diagnostic or schema","needed":"specific missing information or empty string"}}]}}
-Report every changed target, including incidental changes, and address every diagnostic. Give concise evidence, no private deliberation, patient values or examples. When drafting from scratch cover each mapped target. Never guess a missing fact, date, code meaning, or replace bad data with a constant. If a correct rule requires a dictionary, source correction, IG detail or clarification, use needs_input, name the requirement and return an empty map. For FHIR input without a draft assume pass-through, preserve all existing fields. Do not change unrelated lines or reformat the draft. If no edits are necessary use keep and an empty map. The following syntax example applies to the map property only.
+Report every changed target, including incidental changes, and address every diagnostic. Give concise evidence, no private deliberation, patient values or examples. When drafting from scratch cover each mapped target. Never guess a missing fact, date, code meaning, or replace bad data with a constant. If a correct rule requires a dictionary, source correction, IG detail or clarification, use needs_input, name the requirement and return an empty map. {task} Do not change unrelated lines or reformat the draft. The following syntax example applies to the map property only.
 {rules}"#
         )
     } else if info.mapping {

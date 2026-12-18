@@ -62,3 +62,22 @@ test("reports disappeared, persistent and new groups without matching individual
     ],
   );
 });
+test("format assertions use every populated row without exposing literals", async () => {
+  const { formatHints } = await import("../src/engine.ts");
+  const rows = [
+    { person: { dob: "2000-02-29", gender: "female", given: "secret" } },
+    { person: { dob: null, gender: "unknown" } },
+  ];
+  assert.deepEqual(formatHints(rows), [
+    "$[].person.dob · all observed values match FHIR date",
+    "$[].person.gender · all observed values match FHIR R4 AdministrativeGender code syntax",
+  ]);
+  assert.deepEqual(
+    formatHints([
+      ...rows,
+      { person: { dob: "2001-02-29", gender: "local-code" } },
+      ...rows,
+    ]),
+    [],
+  );
+});

@@ -1,11 +1,12 @@
 import { grouped, proposal, type Exchange, type Audit } from "./audit";
 import { retention } from "./conformance";
 import { useRef, useState } from "react";
-import { transform, validate } from "./engine";
+import { formatHints, transform, validate } from "./engine";
 import { inventory, request } from "./inventory";
 import type { Report } from "./runtime";
 
 export type Job = {
+  freshFile?: string;
   demo?: "repair" | "input";
   id: string;
   source: string;
@@ -51,11 +52,15 @@ export function payload(
   const info = inventory(job.input);
   return {
     mapping: true,
+    fresh: !!job.freshFile,
     explain: true,
     goal,
     draft: code,
     profile: job.profile || "FHIR R4",
-    fields: info.paths.slice(0, 120).map((p) => p.slice(0, 120)),
+    fields: [
+      ...info.paths.slice(0, 120).map((p) => p.slice(0, 120)),
+      ...(job.freshFile && !info.fhir ? formatHints(job.input) : []),
+    ],
     resources: info.counts
       .slice(0, 30)
       .map(([k, n]) => k.slice(0, 50) + " × " + n),
@@ -82,9 +87,10 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
       goal: "",
     });
   }
-  async function start(goal: string) {
-    if (!session || session.running) return;
-    const { job } = session;
+  async function start(goal: string, requested?: Job) {
+    const selectedJob = requested ?? session?.job;
+    if (!selectedJob || session?.running) return;
+    const job = selectedJob;
     const run = ++token.current;
     let index = 0;
     const calls: Exchange[] = [];
@@ -151,7 +157,7 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
       }
       await step(
         job.validation || job.id,
-        "Validate output",
+        job.freshFile && !code ? "Validate source" : "Validate output",
         job.profile || "FHIRSchema · R4",
       );
       attempt.report = await validate(
@@ -172,7 +178,11 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
           " · " +
           d.hint,
       );
-      if (index && attempts[0].output !== undefined) {
+      if (
+        index &&
+        attempts[0].output !== undefined &&
+        (!job.freshFile || job.passthrough)
+      ) {
         attempt.kept = retention(attempts[0].output, attempt.output);
         if (attempt.kept != null && attempt.kept < 100) {
           issues.push(
@@ -207,7 +217,9 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
       for (let n = 1; n <= 3; n++) {
         await step(
           job.id,
-          issues.length ? "Repair FML with Codex" : "Draft FML with Codex",
+          code && issues.length
+            ? "Repair FML with Codex"
+            : "Draft FML with Codex",
           "Attempt " +
             n +
             " of 3 · " +
@@ -276,6 +288,7 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
       publish(false);
       if (current() && calls.length)
         archive(job.id, {
+          name: job.freshFile,
           time: new Date().toISOString(),
           goal,
           calls,

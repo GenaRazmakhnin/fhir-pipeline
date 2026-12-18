@@ -25,6 +25,14 @@ npm run dev:web
 
 The directory browser includes JSON files up to eight folders deep and skips hidden files and symlinks. Limits are 16 MiB per file, 10,000 scanned directory entries, 256 JSON files and 64 MiB per aggregate scan. The completeness API limits reports to 250,000 resources, 64 types and 256 paths per type. Check skipped and truncated flags when interpreting reports.
 
+## Draft a map from any source file
+
+Start the API with `FHIR_AGENT=codex` and a signed-in Codex CLI. Open [Map sources](http://127.0.0.1:5173/?sources) for a fresh, session-only graph, or use the existing Directory block. Click **Map with Codex** beside a JSON file. This explicitly starts up to three agent calls. The first draft is empty, even if the graph already has an FML map. The normal **Run pipeline** action never starts Codex.
+
+The input passes through the connected analysis, contract and masking blocks. A new one-click run refreshes inferred contracts. Manually selected rules remain in force. The agent receives structural paths and counts, optional aggregate date and gender format checks, the target profile URL, mapping goal and diagnostic hints. Revisions include the last draft. Use synthetic files and avoid sensitive keys. The schema scan is bounded and the agent receives at most 120 field paths. Check the prompt for omissions.
+
+FHIR inputs are also mapped explicitly. Local validation of the original provides a baseline and lost field coverage blocks acceptance. For plain JSON inspect the proposed source-to-target decisions, assumptions and validation before applying. Ambiguous inputs may require clarification. Applying a draft replaces the active FML and reruns validation in memory. Source files and the FHIR server are unchanged.
+
 ## Quick demo
 
 Choose **Auto-build**, select `person.json`, optionally load an R4 package and pick a profile. **Replace & run** replaces the layout and session settings, builds a single pipeline and runs through JSON Output locally. It uses the built-in Patient mapping for recognized JSON fields and passes FHIR through. Other shapes need an FML draft. The execution bar expands into individual steps. Open the conformance report from Validate or JSON Output.

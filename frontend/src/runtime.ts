@@ -16,6 +16,7 @@ export type Report = Awaited<ReturnType<typeof validate>>;
 export type RecordState = {
   history?: Audit[];
   sourceReport?: Report;
+  autoContract?: boolean;
   contract?: ContractConfig;
   contractReport?: ContractReport;
   mask?: MaskConfig;
@@ -43,7 +44,7 @@ export function parse(raw: string) {
 }
 export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   const loop = useIterations((id, entry) => {
-    const name = records[ancestors(id).at(-1)?.id ?? ""]?.name;
+    const name = entry.name ?? records[ancestors(id).at(-1)?.id ?? ""]?.name;
     set((old) => ({
       ...old,
       [id]: {
@@ -152,6 +153,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     const { input, name, map, pass, bytes, ig, profile } = r;
     return {
       history: r.history,
+      autoContract: r.autoContract,
       contract: r.contract,
       mask: r.mask,
       input,
@@ -197,6 +199,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           next[k].previous = undefined;
         });
       next[id] = { ...next[id], ...changes };
+      if (changes.contract) next[id].autoContract = false;
       return next;
     });
   }
@@ -274,16 +277,21 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
       if (token === epoch.current) setBusy("");
     }
   }
+  const session = loop.session;
+  const selected = session?.attempts[session.selected];
+  const canAccept = !!(
+    session &&
+    !session.running &&
+    !busy &&
+    !frozen &&
+    selected?.report?.valid &&
+    (selected.kept ?? 100) >= 100 &&
+    session.calls.some((c) => c.version === session.selected)
+  );
   function accept() {
-    const s = loop.session;
-    if (!s || s.running || lockedRef.current) return;
-    const a = s.attempts[s.selected];
-    if (
-      !a?.report?.valid ||
-      (a.kept ?? 100) < 100 ||
-      !s.calls.some((c) => c.version === s.selected)
-    )
-      return;
+    const s = session,
+      a = selected;
+    if (!canAccept || !s || !a || lockedRef.current) return;
     const { id } = s.job;
     const history = records[id]?.history?.map((entry, i) =>
       i === 0 ? { ...entry, selected: s.selected } : entry,
@@ -293,9 +301,31 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     const validation = nodes.find((n) => n.id === s.job.validation);
     if (validation) void run(validation, { id, changes });
   }
+  function mapFile(source: string, file: string) {
+    if (!file || busy || lockedRef.current || loop.session?.running) return;
+    const transforms = nodes.filter(
+      (n) =>
+        n.data.kind === "transform" && ancestors(n.id).at(-1)?.id === source,
+    );
+    const target = transforms[0];
+    const checks = nodes.filter(
+      (n) => n.data.kind === "validate" && parent(n.id)?.id === target?.id,
+    );
+    if (transforms.length !== 1 || checks.length !== 1) {
+      patch(source, {
+        error:
+          "Connect one FML Transform followed by Validate, or open Map sources in a new tab.",
+      });
+      edit(source);
+      return;
+    }
+    loop.cancel(true);
+    void run(target, undefined, { file, check: checks[0] });
+  }
   async function run(
     end: Block,
     override?: { id: string; changes: RecordState },
+    draft?: { file: string; check: Block },
   ) {
     if (loop.session?.running) return;
     const token = ++epoch.current;
@@ -313,6 +343,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
         current = parent(current.id)!;
       }
       if (
+        !draft &&
         chain[0].data.kind === "directory" &&
         records[chain[0].id]?.input === undefined &&
         chain[1]?.data.kind === "summary"
@@ -331,7 +362,10 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
         const next = { ...all };
         stale.forEach((id) => {
           const old = all[id];
-          if (old) next[id] = { ...cleared(old), review: old.review };
+          if (old)
+            next[id] = draft
+              ? { ...cleared(old), previous: undefined }
+              : { ...cleared(old), review: old.review };
         });
         return next;
       });
@@ -357,10 +391,19 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
         if (incoming(id, true).length > 1)
           throw new Error("Connect one IG package per block.");
         if (kind === "input" || kind === "directory") {
-          if (state.input === undefined)
-            throw new Error("Load a JSON source to start.");
-          data = state.input;
-          change.status = state.name || "JSON loaded";
+          if (draft) {
+            data = await request(
+              "sources/file?path=" + encodeURIComponent(draft.file),
+            );
+            change.input = data;
+            change.name = draft.file;
+            change.status = draft.file;
+          } else {
+            if (state.input === undefined)
+              throw new Error("Load a JSON source to start.");
+            data = state.input;
+            change.status = state.name || "JSON loaded";
+          }
         } else if (kind === "summary") {
           const info = inventory(data);
           if (info.fhir) {
@@ -377,7 +420,11 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
               : info.paths.length + " paths";
         } else if (kind === "contract") {
           // A locked contract stays fixed across source changes, including in Frozen mode.
-          change.contract = state.contract ?? createContract(data);
+          change.autoContract = !state.contract || state.autoContract;
+          change.contract =
+            draft && state.autoContract
+              ? createContract(data)
+              : (state.contract ?? createContract(data));
           const result = applyContract(data, change.contract);
           change.contractReport = result.report;
           const { violations, warnings, excluded } = result.report;
@@ -402,6 +449,35 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           validation = undefined;
           report = undefined;
         } else if (kind === "transform") {
+          if (draft) {
+            const validation = draft.check.id;
+            const profile = records[validation]?.profile;
+            const validationIG = context(validation)?.bytes;
+            if (
+              incoming(validation, true).length > 1 ||
+              (profile && !validationIG)
+            )
+              throw Error("Check the validation profile and IG connection.");
+            const passthrough = inventory(data).fhir;
+            setBusy("");
+            edit(id);
+            void loop.start(
+              "Write a new FHIR R4 mapping from the source schema. Explain each source path, its target and why it belongs there. Preserve populated fields. For compatible fields propose direct copies for human review, noting any semantic assumptions in the reasons. Never translate unknown codes.",
+              {
+                id,
+                source: chain[0].id,
+                input: data,
+                validation,
+                profile,
+                validationIG,
+                mappingIG: pkg?.bytes,
+                code: "",
+                freshFile: draft.file,
+                passthrough,
+              },
+            );
+            return;
+          }
           const pass = state.pass ?? inventory(data).fhir;
           change.effective = {
             pass,
@@ -494,6 +570,8 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   return {
     loop,
     ancestors,
+    mapFile,
+    canAccept,
     accept,
     events,
     frozen,

@@ -207,6 +207,17 @@ export function Folder({
               <button className="minor" onClick={() => choose(f.path)}>
                 Select file
               </button>
+              {!rt.frozen && (
+                <button
+                  className="minor"
+                  disabled={!!rt.busy}
+                  title="Send structure and diagnostics to Codex to draft new FML"
+                  onClick={() => rt.mapFile(source, f.path)}
+                >
+                  <Sparkles />
+                  Map with Codex
+                </button>
+              )}
               <pre>
                 {f.fields.join("\n")}
                 {f.fieldsTruncated ? "\n…" : ""}
