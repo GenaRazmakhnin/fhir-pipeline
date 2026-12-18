@@ -8,9 +8,18 @@
     "dev": "concurrently --kill-others --names api,web \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "cargo run --manifest-path backend/Cargo.toml",
     "dev:web": "npm run dev --workspace frontend",
-    "build": "cargo build --manifest-path backend/Cargo.toml && npm run build --workspace frontend"
+    "build": "cargo build --manifest-path backend/Cargo.toml && npm run build --workspace frontend",
+    "assess": "node scripts/assess.mjs",
+    "mcp": "node scripts/mcp.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "dejavu-fonts-ttf": "^2.37.3",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
+    "zod": "^4.6.7"
   }
 }

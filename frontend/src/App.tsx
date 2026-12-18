@@ -1,4 +1,3 @@
-import { demoJob } from "./demo";
 import { Builder, Execution } from "./Workflow";
 import { Snowflake, PencilLine } from "lucide-react";
 import { CoverageButton } from "./Heatmap";
@@ -50,19 +49,15 @@ import {
 } from "./blocks";
 import "./style.css";
 
-const demo = demoJob(new URLSearchParams(location.search).get("demo"));
-const sources = !demo && new URLSearchParams(location.search).has("sources");
+const params = new URLSearchParams(location.search);
+const sources =
+  params.has("sources") || params.has("analyze") || params.has("demo");
 const storageKey = "fhir-pipeline:draft:v4";
 const fit = { padding: 48, maxZoom: 1.16 };
 const dragKey = "application/x-pipeline-block";
 
 function load(): Pipeline {
-  if (sources) return { ...starter(), title: "Map from sources" };
-  if (demo)
-    return {
-      ...starter(),
-      title: demo.passthrough ? "Missing evidence" : "Repair a mapping",
-    };
+  if (sources) return { ...starter(), title: "Source assessment" };
   try {
     const stored = localStorage.getItem(storageKey);
     if (stored) return JSON.parse(stored);
@@ -181,23 +176,25 @@ function Studio() {
   const [open, show] = useState(() => window.innerWidth > 800);
   const [saved, save] = useState(false);
   const [editing, edit] = useState<string | undefined>(
-    sources ? "input" : undefined,
+    sources ? "summary" : undefined,
   );
   const flow = useReactFlow<Block, Edge>();
   const canvas = useRef<HTMLElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const { nodes, edges } = graph;
   const rt = useRuntime(graph, edit);
+  const analysis = nodes.find(
+    (n) =>
+      n.data.kind === "summary" && rt.parent(n.id)?.data.kind === "directory",
+  );
+  function analyze() {
+    if (analysis) {
+      edit(analysis.id);
+      void rt.scan.start(analysis.id);
+    }
+  }
   useEffect(() => {
-    if (!demo) return;
-    const name = demo.passthrough ? "invalid-patient.json" : "person.json";
-    rt.reset({
-      input: { input: demo.input, name, status: name },
-      transform: { pass: demo.passthrough, map: demo.code },
-    });
-    rt.loop.prepare(demo);
-    edit(demo.id);
-    show(false);
+    if (params.has("analyze")) analyze();
   }, []);
   const [building, build] = useState(false);
   const locked = rt.frozen || building;
@@ -228,7 +225,7 @@ function Studio() {
   }
   useEffect(() => {
     try {
-      if (demo || sources) return;
+      if (sources) return;
       localStorage.setItem(storageKey, json);
       save(true);
     } catch {
@@ -295,144 +292,116 @@ function Studio() {
         </button>
         <span className="status">
           {saved && <Check size={15} />}
-          {sources
-            ? "Session only"
-            : demo
-              ? "Synthetic demo"
-              : saved
-                ? "Layout saved"
-                : "Not saved"}
+          {sources ? "Session only" : saved ? "Layout saved" : "Not saved"}
         </span>
-        {demo ? (
-          <nav className="demo-links">
-            <a href="?sources" target="_blank" rel="noopener">
-              Map sources
-            </a>
-            <a
-              href="?demo=repair"
-              aria-current={demo.demo === "repair" ? "page" : undefined}
-            >
-              Repair FML
-            </a>
-            <a
-              href="?demo=input"
-              aria-current={demo.demo === "input" ? "page" : undefined}
-            >
-              Needs input
-            </a>
-            <a href={location.search}>
-              <RotateCcw /> Restart
-            </a>
-            <a href="/">Exit demo</a>
-          </nav>
+        {sources ? (
+          <a href="/">Editor</a>
         ) : (
-          <>
-            {sources ? (
-              <button disabled={!!rt.busy} onClick={() => edit("input")}>
-                Sources
-              </button>
-            ) : (
-              <a href="?sources" target="_blank" rel="noopener">
-                Map sources
-              </a>
-            )}
-            <a href="?demo=repair" target="_blank" rel="noopener">
-              Live demo
-            </a>
-            <button
-              disabled={locked}
-              title="Restore starter pipeline"
-              onClick={() => {
-                if (confirm("Replace this draft with the starter pipeline?")) {
-                  rt.reset();
-                  set(starter());
-                  edit(undefined);
-                  void flow.fitView(fit);
-                }
-              }}
-            >
-              <RotateCcw />
-            </button>
-            {!locked && !rt.busy && (
-              <Builder
-                selected={
-                  rt.records[
-                    nodes.find((n) => n.data.kind === "directory")?.id ?? ""
-                  ]?.name
-                }
-                ig={
-                  rt.records[nodes.find((n) => n.data.kind === "ig")?.id ?? ""]
-                }
-                build={(input, ig, profile) => {
-                  const next = starter();
-                  set(next);
-                  edit(undefined);
-                  show(false);
-                  rt.reset({
-                    input,
-                    ...(ig ? { ig } : {}),
-                    validate: { profile },
-                  });
-                  build(true);
-                }}
-              />
-            )}
-            <button
-              className="lock-mode"
-              title={
-                rt.frozen
-                  ? "Resume editing"
-                  : "Run a single pipeline through successful validation first. Locks rules and mapping until reload."
-              }
-              disabled={!!rt.busy || building || (!rt.frozen && !rt.canFreeze)}
-              onClick={rt.freeze}
-            >
-              {rt.frozen ? (
-                <>
-                  <PencilLine />
-                  Unfreeze
-                </>
-              ) : (
-                <>
-                  <Snowflake />
-                  Freeze
-                </>
-              )}
-            </button>
-            <CoverageButton
-              launch
-              file={
-                rt.records[
-                  nodes.find((n) => n.data.kind === "directory")?.id ?? ""
-                ]?.name
-              }
-            />
-            <a
-              className="export"
-              href={
-                "data:application/json;charset=utf-8," +
-                encodeURIComponent(json)
-              }
-              download="pipeline.json"
-            >
-              <Download size={16} />
-              Export layout
-            </a>
-            <button
-              className="primary"
-              disabled={
-                building ||
-                !!rt.busy ||
-                !!rt.loop.session?.job.freshFile ||
-                !nodes.length
-              }
-              onClick={start}
-            >
-              <Play />
-              {building ? "Building…" : rt.busy ? "Running…" : "Run pipeline"}
-            </button>
-          </>
+          <a href="?sources" target="_blank" rel="noopener">
+            Sources
+          </a>
         )}
+        {analysis && (
+          <button
+            className="primary"
+            disabled={!!rt.busy || building}
+            onClick={analyze}
+          >
+            <Play />
+            Analyze directory
+          </button>
+        )}
+        <button
+          disabled={locked}
+          title="Restore starter pipeline"
+          onClick={() => {
+            if (confirm("Replace this draft with the starter pipeline?")) {
+              rt.reset();
+              set(starter());
+              edit(undefined);
+              void flow.fitView(fit);
+            }
+          }}
+        >
+          <RotateCcw />
+        </button>
+        {!locked && !rt.busy && !rt.scan.folder && (
+          <Builder
+            selected={
+              rt.records[
+                nodes.find((n) => n.data.kind === "directory")?.id ?? ""
+              ]?.name
+            }
+            ig={rt.records[nodes.find((n) => n.data.kind === "ig")?.id ?? ""]}
+            build={(input, ig, profile) => {
+              const next = starter();
+              set(next);
+              edit(undefined);
+              show(false);
+              rt.reset({
+                input,
+                ...(ig ? { ig } : {}),
+                validate: { profile },
+              });
+              build(true);
+            }}
+          />
+        )}
+        <button
+          className="lock-mode"
+          title={
+            rt.frozen
+              ? "Resume editing"
+              : "Run a single pipeline through successful validation first. Locks rules and mapping until reload."
+          }
+          disabled={!!rt.busy || building || (!rt.frozen && !rt.canFreeze)}
+          onClick={rt.freeze}
+        >
+          {rt.frozen ? (
+            <>
+              <PencilLine />
+              Unfreeze
+            </>
+          ) : (
+            <>
+              <Snowflake />
+              Freeze
+            </>
+          )}
+        </button>
+        {!rt.scan.folder && (
+          <CoverageButton
+            launch
+            file={
+              rt.records[
+                nodes.find((n) => n.data.kind === "directory")?.id ?? ""
+              ]?.name
+            }
+          />
+        )}
+        <a
+          className="export"
+          href={
+            "data:application/json;charset=utf-8," + encodeURIComponent(json)
+          }
+          download="pipeline.json"
+        >
+          <Download size={16} />
+          Export layout
+        </a>
+        <button
+          className="minor"
+          disabled={
+            building ||
+            !!rt.busy ||
+            !!rt.loop.session?.job.freshFile ||
+            !nodes.length
+          }
+          onClick={start}
+        >
+          <Play />
+          {building ? "Building…" : rt.busy ? "Running…" : "Run pipeline"}
+        </button>
       </header>
       <div className="workspace">
         {open && !locked && !active && !rt.loop.session && (

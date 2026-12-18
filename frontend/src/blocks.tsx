@@ -156,6 +156,21 @@ function BlockCard({ data, id }: NodeProps<Block>) {
   const rt = useContext(Activity);
   const r = rt?.records[id];
   const running = rt?.busy === id;
+  const scan = rt?.scan.state;
+  const summary = scan?.id === id ? scan : undefined;
+  const flagged = summary?.files.filter(
+    (f) => f.problem || f.errors || f.warnings,
+  ).length;
+  const scanStatus = summary
+    ? summary.running
+      ? summary.done + " / " + summary.total + " files"
+      : summary.error
+        ? "Scan failed"
+        : summary.done + " files · " + flagged + " flagged"
+    : data.kind === "directory" && rt?.scan.folder
+      ? rt.scan.folder
+      : undefined;
+
   const step = rt?.loop.session?.running
     ? rt.loop.session.steps.at(-1)
     : undefined;
@@ -164,6 +179,8 @@ function BlockCard({ data, id }: NodeProps<Block>) {
   const preview = session?.job.validation === id ? attempt?.report : undefined;
   const failedMap = session?.job.id === id && attempt?.failure;
   const bad =
+    summary?.error ||
+    flagged ||
     failedMap ||
     (preview
       ? !preview.valid
@@ -184,7 +201,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
           ? " executing"
           : bad
             ? " rejected"
-            : preview?.valid || r?.output !== undefined
+            : summary?.report || preview?.valid || r?.output !== undefined
               ? " finished"
               : "")
       }
@@ -246,15 +263,16 @@ function BlockCard({ data, id }: NodeProps<Block>) {
           running ? "running" : bad ? "failed" : r?.status ? "done" : ""
         }
       >
-        {running
-          ? step?.title || "Running…"
-          : preview
-            ? preview.valid
-              ? "Draft passed"
-              : "Draft failed · " + preview.issues.length
-            : failedMap || r?.error
-              ? "Needs review"
-              : r?.status || library[kind].detail}
+        {scanStatus ??
+          (running
+            ? step?.title || "Running…"
+            : preview
+              ? preview.valid
+                ? "Draft passed"
+                : "Draft failed · " + preview.issues.length
+              : failedMap || r?.error
+                ? "Needs review"
+                : r?.status || library[kind].detail)}
       </span>
       {kind !== "server" && (
         <Handle

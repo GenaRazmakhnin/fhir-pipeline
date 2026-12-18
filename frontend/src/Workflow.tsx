@@ -224,7 +224,7 @@ export function Execution({
                     {s !== last && <ArrowRight />}
                   </div>
                 ))
-              : "Start the review in FML Transform to see each step here."
+              : "Open an MCP proposal in Analyze source to review each step."
             : rt.events.map((e, i) => (
                 <div key={i}>
                   <button

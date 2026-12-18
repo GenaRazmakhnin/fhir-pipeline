@@ -8,3 +8,5 @@ target/
 
 /examples/sources/patients-10000.json
 examples/sources/patients-baseline.json
+/backend/.agent/
+/output/pdf/

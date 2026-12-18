@@ -1,3 +1,4 @@
+import { DirectoryPicker } from "./DirectoryPicker";
 import { Comparison } from "./Diagnostics";
 import ContractEditor from "./ContractEditor";
 import MaskEditor from "./MaskEditor";
@@ -92,7 +93,9 @@ function Source({ node, rt }: Props) {
       const raw =
         typeof file === "string"
           ? JSON.stringify(
-              await request("sources/file?path=" + encodeURIComponent(file)),
+              await rt.scan.get(
+                "sources/file?path=" + encodeURIComponent(file),
+              ),
               null,
               2,
             )
@@ -111,13 +114,14 @@ function Source({ node, rt }: Props) {
   }
   function refresh() {
     warn("");
-    request("sources")
+    rt.scan
+      .get("sources")
       .then(update)
       .catch((e) => warn(String(e)));
   }
   useEffect(() => {
     if (mode === "Directory") refresh();
-  }, [mode]);
+  }, [mode, rt.scan.get]);
   return (
     <>
       {node.data.kind === "input" && (
@@ -174,6 +178,7 @@ function Source({ node, rt }: Props) {
       )}
       {mode === "Directory" && (
         <>
+          <DirectoryPicker rt={rt} source={node.id} />
           <div className="line">
             <FolderOpen size={17} />
             {list?.directory || "Backend directory"}
@@ -190,13 +195,6 @@ function Source({ node, rt }: Props) {
                 value={filter}
                 onChange={(e) => search(e.target.value)}
               />
-              {!rt.frozen && (
-                <p className="map-help">
-                  <b>Map with Codex</b> starts a blank FML draft. Sends field
-                  paths, counts, profile and diagnostic hints, then up to two
-                  revisions. No source values or automatic writes.
-                </p>
-              )}
               <div className="files">
                 {list.files
                   .filter((f) =>
@@ -213,23 +211,9 @@ function Source({ node, rt }: Props) {
                         <span title={f.path}>{f.path}</span>
                         <small>{Math.ceil(f.size / 1024)} KB</small>
                       </button>
-                      {!rt.frozen && (
-                        <button
-                          className="map-now"
-                          disabled={waiting || !!rt.busy}
-                          aria-label={"Map " + f.path + " with Codex"}
-                          onClick={() => {
-                            warn("");
-                            rt.mapFile(node.id, f.path);
-                          }}
-                        >
-                          <Sparkles />
-                          Map with Codex
-                        </button>
-                      )}
                     </div>
                   ))}
-                {!list.files.length && <p>No JSON files found.</p>}
+                {!list.files.length && <p>No supported files found.</p>}
               </div>
             </>
           ) : (
@@ -277,27 +261,6 @@ function Review({
 }) {
   const info = useMemo(() => inventory(value), [value]);
 
-  const body = {
-    fields: info.paths.slice(0, 110).map((s) => s.slice(0, 100)),
-    resources: info.counts
-      .slice(0, 30)
-      .map(([k, n]) => k.slice(0, 50) + " × " + n),
-    issues:
-      report?.issues
-        .slice(0, 20)
-        .map(
-          (i) =>
-            i.severity +
-            " " +
-            i.path.slice(0, 120) +
-            " " +
-            i.hint.slice(0, 150),
-        ) ?? [],
-  };
-  const result = rt.records[id]?.review;
-  const answer =
-    result?.key === JSON.stringify(body) ? result.answer : undefined;
-  const busy = result?.pending;
   return (
     <>
       {!report && (
@@ -337,27 +300,6 @@ function Review({
           </details>
         </>
       )}
-      <div className="agentbox">
-        <h3>
-          <Sparkles size={16} /> Agent review
-        </h3>
-        <details>
-          <summary>Metadata sent to Codex</summary>
-          <pre>{JSON.stringify(body, null, 2)}</pre>
-        </details>
-        <button
-          className="minor"
-          disabled={busy || rt.frozen}
-          onClick={() => void rt.review(id, body)}
-        >
-          {busy
-            ? "Reviewing…"
-            : report
-              ? "Suggest fixes"
-              : "Summarize with Codex"}
-        </button>
-        {answer && <p className="answer">{answer}</p>}
-      </div>
     </>
   );
 }
@@ -796,7 +738,6 @@ export function Inspector(
                     Edit {parent.data.label}
                   </button>
                 )}
-                <Review rt={rt} id={id} value={r.output} report={r.report} />
               </>
             )}
           </>
@@ -876,7 +817,7 @@ export function Inspector(
                   {rt.busy ? "Running…" : actions[kind]}
                 </button>
               )}
-            {next && (
+            {next && (kind !== "summary" || input !== undefined) && (
               <button
                 className={
                   ["input", "directory", "summary"].includes(kind)
@@ -886,7 +827,7 @@ export function Inspector(
                 disabled={!!rt.busy}
                 onClick={() =>
                   kind === "directory" && next.data.kind === "summary"
-                    ? go(next.id)
+                    ? (go(next.id), rt.scan.start(next.id))
                     : rt.run(next)
                 }
               >

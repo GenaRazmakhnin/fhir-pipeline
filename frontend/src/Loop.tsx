@@ -1,4 +1,5 @@
-import { repairGoal } from "./demo";
+import { ScanTrace } from "./Folder";
+
 import { Comparison } from "./Diagnostics";
 import type { Exchange } from "./audit";
 import { CoverageButton } from "./Heatmap";
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import { ViewportPortal } from "@xyflow/react";
 import type { Runtime } from "./runtime";
-import { payload, type Job } from "./iterations";
+import { type Job } from "./iterations";
 import type { Block } from "./blocks";
 
 function RepairTrace({ rt }: { rt: Runtime }) {
@@ -92,10 +93,10 @@ function RepairTrace({ rt }: { rt: Runtime }) {
           <>
             <span>→</span>
             <div key={calls} className={waiting ? "thinking" : "agent"}>
-              Codex · {calls}/3
+              MCP · {calls}
               <strong>
                 {waiting
-                  ? "Editing FML…"
+                  ? "Loading…"
                   : event?.failed && !hasDraft
                     ? needed
                       ? "Needs input"
@@ -145,19 +146,27 @@ function RepairTrace({ rt }: { rt: Runtime }) {
 export function Cursor({ rt, nodes }: { rt: Runtime; nodes: Block[] }) {
   const s = rt.loop.session;
   const node = nodes.find((n) => n.id === s?.steps.at(-1)?.node);
-  if (!s || !s.steps.length) return null;
-  const room =
-    nodes.some((n) => n.id === s.job.id && n.data.folded) &&
-    !nodes.some(
-      (n) =>
-        n.position.x < 490 &&
-        n.position.x + 184 > 0 &&
-        n.position.y < 360 &&
-        n.position.y + 120 > 145,
-    );
+
+  const room = !nodes.some(
+    (n) =>
+      n.position.x < 490 &&
+      n.position.x + 184 > 0 &&
+      n.position.y < 360 &&
+      n.position.y + 120 > 145,
+  );
+  if (!s || !s.steps.length)
+    return room &&
+      rt.scan.state &&
+      nodes.some((n) => n.id === rt.scan.state?.id) ? (
+      <ViewportPortal>
+        <ScanTrace rt={rt} />
+      </ViewportPortal>
+    ) : null;
   return (
     <ViewportPortal>
-      {room && <RepairTrace rt={rt} />}
+      {room && nodes.some((n) => n.id === s.job.id && n.data.folded) && (
+        <RepairTrace rt={rt} />
+      )}
       {s.running && node && (
         <div
           className="agent-pointer"
@@ -232,7 +241,7 @@ function Changes({ before, after }: { before: string; after: string }) {
 function Decisions({ call }: { call: Exchange }) {
   return (
     <div className="audit-entry">
-      <b>Codex · field decisions</b>
+      <b>Agent · field decisions</b>
       {call.decisions.map((d, i) => (
         <div className={"decision " + d.action} key={i}>
           <b>
@@ -250,7 +259,7 @@ function Decisions({ call }: { call: Exchange }) {
         </div>
       ))}
       <details>
-        <summary>Exact prompt and response</summary>
+        <summary>MCP proposal</summary>
         <pre>{call.prompt}</pre>
         <pre>{call.response}</pre>
       </details>
@@ -294,7 +303,7 @@ export function History({ rt, id }: { rt: Runtime; id: string }) {
                     : "Not applied"}
             </summary>
             <small>
-              {entry.goal || "No extra goal"} · {entry.calls.length} Codex{" "}
+              {entry.goal || "No extra goal"} · {entry.calls.length} MCP{" "}
               {entry.calls.length === 1 ? "call" : "calls"}
             </small>
             {entry.calls.map((call, i) => {
@@ -362,49 +371,12 @@ export function History({ rt, id }: { rt: Runtime; id: string }) {
 export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
   const { loop } = rt;
   const session = loop.session?.job.id === job.id ? loop.session : undefined;
-  const [goal, setGoal] = useState(
-    session?.job.demo === "repair" ? repairGoal : "",
-  );
   const [tab, view] = useState("Changes");
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [session?.steps.length]);
-  const rule = "p.dob as d -> tgt.birthDate = d;";
-  const broken = job.code.replace(rule, "p.family as d -> tgt.birthDate = d;");
-  const demo =
-    broken !== job.code &&
-    job.code.includes("p.family as f") &&
-    rt.records[rt.ancestors(job.id).at(-1)?.id ?? ""]?.name === "person.json";
-  if (!session)
-    return (
-      <>
-        <button
-          className="primary improve"
-          disabled={!!rt.busy}
-          onClick={() => loop.prepare(job)}
-        >
-          <Sparkles />
-          {job.passthrough
-            ? "Review & repair with Codex"
-            : job.code
-              ? "Improve FML with Codex"
-              : "Draft FML with Codex"}
-        </button>
-        {demo && (
-          <button
-            className="minor"
-            disabled={!!rt.busy}
-            onClick={() => {
-              setGoal(repairGoal);
-              loop.prepare({ ...job, code: broken });
-            }}
-          >
-            Try broken FML
-          </button>
-        )}
-      </>
-    );
+  if (!session) return null;
   const { selected, attempts, steps, running } = session;
   const a = attempts[selected];
   const baseline = !!session.job.code.trim() || session.job.passthrough;
@@ -418,69 +390,10 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
       </div>
       {session.job.freshFile && (
         <div className="fresh-info">
-          <b>{session.job.freshFile}</b> · New FML from source schema
+          <b>{session.job.freshFile}</b> · External proposal
         </div>
       )}
-      {!steps.length ? (
-        <>
-          {session.job.demo && (
-            <div className="demo-intro">
-              <b>
-                {session.job.passthrough
-                  ? "Can this date be repaired?"
-                  : "Can Codex fix the mapping?"}
-              </b>
-              <p>
-                {session.job.passthrough
-                  ? "A synthetic Patient has an impossible birth date. Watch the validator and see whether Codex needs more information."
-                  : "The draft copies a surname into the birth date. Watch the R4 check fail, inspect the proposed change and compare the recheck."}
-              </p>
-              {!session.job.passthrough && (
-                <pre>p.family as d → tgt.birthDate = d;</pre>
-              )}
-              <button className="primary" onClick={() => loop.start(goal)}>
-                <Sparkles />
-                Run live demo
-              </button>
-              <small>Real Codex CLI · local WASM · no server writes</small>
-            </div>
-          )}
-          {session.job.code !== job.code && (
-            <div className="bad">
-              Demo draft · This copy maps family to birthDate. Your current map
-              stays unchanged.
-            </div>
-          )}
-          <textarea
-            className="goal"
-            placeholder="Optional goal, e.g. map the local identifier to Patient.identifier"
-            maxLength={1200}
-            value={goal}
-            onChange={(e) => setGoal(e.target.value)}
-          />
-          <details>
-            <summary>Review what goes to Codex</summary>
-            <pre>
-              {JSON.stringify(
-                payload(session.job, goal, session.job.code, []),
-                null,
-                2,
-              )}
-            </pre>
-          </details>
-          <p>
-            Sends field paths, FML, goal and up to 12 grouped diagnostics added
-            after each local check. Check code and keys for sensitive data. Up
-            to 3 calls.
-          </p>
-          {!session.job.demo && (
-            <button className="primary" onClick={() => loop.start(goal)}>
-              <Sparkles />
-              Start iterations
-            </button>
-          )}
-        </>
-      ) : (
+      {!!steps.length && (
         <>
           <div className="steps" ref={log} aria-live="polite">
             {steps.map((s, i) => (

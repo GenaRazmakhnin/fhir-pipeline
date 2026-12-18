@@ -1,24 +1,368 @@
-import { DirectoryChecks } from "./Diagnostics";
-import type { Group } from "./completeness";
-import { CoverageButton } from "./Heatmap";
-import { useEffect, useState } from "react";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { DirectoryPicker } from "./DirectoryPicker";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUpRight, Download, ScanSearch, X, Maximize2 } from "lucide-react";
 import type { Runtime } from "./runtime";
 import { request } from "./inventory";
-type Summary = {
-  directory: string;
-  skipped: number;
-  files: {
-    path: string;
-    size: number;
-    resourceTypes: Record<string, number>;
-    entries: number;
-    records: number;
-    fields: string[];
-    error?: string;
-    fieldsTruncated?: boolean;
-  }[];
-};
+import { fileFormat, type Assessment, type FileReport } from "./assessment";
+import { CoverageButton } from "./Heatmap";
+import fontURL from "dejavu-fonts-ttf/ttf/DejaVuSans.ttf?url";
+import "./folder.css";
+
+const num = (n: number) => n.toLocaleString("en-US");
+const level = (f: FileReport) =>
+  f.problem ? 0 : f.errors ? 1 : f.warnings ? 2 : !f.checked ? 3 : 4;
+const labels = ["Unchecked", "Errors", "Warnings", "Structure only", "Passed"];
+const verdict = (f: FileReport) =>
+  f.problem ||
+  (f.errors
+    ? num(f.errors) + (f.errors === 1 ? " error" : " errors")
+    : f.warnings
+      ? num(f.warnings) + (f.warnings === 1 ? " warning" : " warnings")
+      : labels[level(f)]);
+const countLabel = (n: number, label: string) =>
+  num(n) + " " + label + (n === 1 ? "" : "s");
+export function ScanTrace({ rt }: { rt: Runtime }) {
+  const scan = rt.scan.state!;
+  const files = scan.files;
+  const flagged = files
+    .filter((f) => level(f) < 3)
+    .sort((a, b) => level(a) - level(b) || b.errors - a.errors);
+  const first = flagged[0];
+  return (
+    <button
+      className="repair-trace qa-trace nodrag nopan"
+      onClick={() => rt.edit(scan.id)}
+    >
+      <b>
+        {scan.running
+          ? "Analyzing directory"
+          : scan.error
+            ? "Scan stopped"
+            : "Assessment complete"}{" "}
+        <span>
+          {scan.done} / {scan.total} files
+        </span>
+      </b>
+      <progress value={scan.done} max={scan.total || 1} />
+      <div>
+        {[
+          ["Input rows", files.reduce((n, f) => n + f.records, 0)],
+          ["R4 checked", files.reduce((n, f) => n + f.checked, 0)],
+          ["Flagged files", flagged.length],
+        ].map(([label, n]) => (
+          <div key={label}>
+            {label}
+            <strong>{num(+n)}</strong>
+          </div>
+        ))}
+      </div>
+      <small>
+        {scan.error ||
+          scan.file ||
+          (first
+            ? first.path + " · " + (first.findings[0]?.path ?? verdict(first))
+            : "No findings")}{" "}
+      </small>
+    </button>
+  );
+}
+function Pdf({ report }: { report: Assessment }) {
+  const [state, set] = useState("PDF");
+  return (
+    <button
+      className="minor"
+      disabled={state === "Preparing…"}
+      onClick={async () => {
+        set("Preparing…");
+        try {
+          const [{ reportPdf }, response] = await Promise.all([
+            import("./assessmentPdf"),
+            fetch(fontURL),
+          ]);
+          if (!response.ok) throw Error();
+          const pdf = await reportPdf(
+            report,
+            new Uint8Array(await response.arrayBuffer()),
+          );
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(
+            new Blob([new Uint8Array(pdf)], { type: "application/pdf" }),
+          );
+          a.download = "source-quality.pdf";
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+          set("PDF");
+        } catch {
+          set("Retry PDF");
+        }
+      }}
+    >
+      <Download />
+      {state}
+    </button>
+  );
+}
+
+function Report({
+  report,
+  focus,
+  close,
+}: {
+  report: Assessment;
+  focus?: string;
+  close: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const files = [...report.files].sort(
+    (a, b) =>
+      level(a) - level(b) || b.errors - a.errors || b.checked - a.checked,
+  );
+  const [path, select] = useState(focus ?? files[0]?.path);
+  const [filter, search] = useState("");
+  const [scope, show] = useState(-1);
+  const [type, group] = useState("");
+  const [base, pick] = useState("");
+  const [field, find] = useState("");
+  const matches = files.filter(
+    (f) =>
+      (scope < 0 || level(f) === scope) &&
+      f.path.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const file = matches.find((f) => f.path === path) ?? matches[0];
+  const groups = file?.groups ?? [];
+  const current =
+    groups.find((g) => g.type === type) ??
+    groups.find((g) => g.type !== "Bundle") ??
+    groups[0];
+  const others = files.filter(
+    (f) => f !== file && f.groups.some((g) => g.type === current?.type),
+  );
+  const baseline = others
+    .find((f) => f.path === base)
+    ?.groups.find((g) => g.type === current?.type);
+  const fields = new Map(current?.fields.map((f) => [f.path, f.present]));
+  const prior = new Map(baseline?.fields.map((f) => [f.path, f.present]));
+  const rows = [...new Set([...fields.keys(), ...prior.keys()])]
+    .filter((k) => k.toLowerCase().includes(field.toLowerCase()))
+    .map((k) => {
+      const count = fields.get(k) ?? 0;
+      const pct = (100 * count) / current.total;
+      const diff = baseline
+        ? pct - (100 * (prior.get(k) ?? 0)) / baseline.total
+        : 0;
+      return { k, count, pct, diff };
+    })
+    .sort(
+      (a, b) =>
+        a.diff - b.diff ||
+        Number(!a.count) - Number(!b.count) ||
+        a.pct - b.pct ||
+        a.k.localeCompare(b.k),
+    );
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog ref={dialog} className="qa-dialog" onCancel={close}>
+      <div className="qa-top">
+        <div>
+          <small>ANALYZE SOURCE / {report.directory}</small>
+          <strong>Source quality</strong>
+        </div>
+        <Pdf report={report} />
+        <button onClick={close} aria-label="Close quality report">
+          <X />
+        </button>
+      </div>
+      <div className="qa-split">
+        <div className="qa-list">
+          <input
+            placeholder="Search files"
+            value={filter}
+            onChange={(e) => search(e.target.value)}
+          />
+          <select
+            aria-label="Filter status"
+            value={scope}
+            onChange={(e) => show(Number(e.target.value))}
+          >
+            <option value="-1">All files ({files.length})</option>
+            {labels.map((l, i) => (
+              <option key={i} value={i}>
+                {l} ({files.filter((f) => level(f) === i).length})
+              </option>
+            ))}
+          </select>
+          {matches.map((f) => (
+            <button
+              className={file === f ? "picked" : ""}
+              key={f.path}
+              onClick={() => {
+                select(f.path);
+                pick("");
+                group("");
+                find("");
+              }}
+            >
+              <b>{f.path}</b>
+              <span className={"q" + level(f)}>{verdict(f)}</span>
+              <small>
+                {fileFormat(f)} · {countLabel(f.records, "record")}
+              </small>
+            </button>
+          ))}
+        </div>
+        {file ? (
+          <div key={file.path} className="qa-body">
+            <small>
+              {fileFormat(file)} · {num(file.size)} bytes
+            </small>
+            <h2>{file.path}</h2>
+            <div className="qa-kpis">
+              {(file.checked
+                ? [
+                    ["R4 checked", file.checked],
+                    ["With errors", file.affected],
+                    ["Errors", file.errors],
+                    ["Warnings", file.warnings],
+                  ]
+                : [
+                    ["Records", file.records],
+                    ["Field paths", file.shapes?.length ?? 0],
+                    ["Warnings", file.warnings],
+                  ]
+              ).map(([k, v]) => (
+                <div key={k}>
+                  {k}
+                  <strong>{num(+v)}</strong>
+                </div>
+              ))}
+            </div>
+            {file.problem && <p className="bad">{file.problem}</p>}
+            {file.findings.map((r, i) => (
+              <div key={i} className={"qa-finding " + r.severity}>
+                <b>
+                  {r.path} · {r.message} × {num(r.count)}
+                </b>
+                <p>{r.hint}</p>
+              </div>
+            ))}
+            {!file.problem && !file.findings.length && (
+              <p>
+                {file.checked
+                  ? "No issues found by the base R4 checks."
+                  : "Tabular or JSON structure. R4 validation does not apply."}
+              </p>
+            )}
+            {current && (
+              <>
+                {file.shapes?.length ? (
+                  <details>
+                    <summary>
+                      Observed types · {countLabel(file.shapes.length, "path")}
+                    </summary>
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Path</th>
+                          <th>Types</th>
+                          <th>Present</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {file.shapes.map((s, i) => (
+                          <tr key={i}>
+                            <td>{s.path}</td>
+                            <td className={s.types.length > 1 ? "q2" : ""}>
+                              {s.types.join(", ")}
+                            </td>
+                            <td>
+                              {num(s.present)} / {num(s.total)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </details>
+                ) : null}
+                <h3>Field completeness</h3>
+                <div className="qa-controls">
+                  <select
+                    aria-label="Resource type"
+                    value={current.type}
+                    onChange={(e) => {
+                      group(e.target.value);
+                      pick("");
+                    }}
+                  >
+                    {groups.map((g) => (
+                      <option key={g.type} value={g.type}>
+                        {g.type} ({num(g.total)})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Compare against"
+                    value={baseline ? base : ""}
+                    onChange={(e) => pick(e.target.value)}
+                  >
+                    <option value="">Compare against…</option>
+                    {others.map((f) => (
+                      <option key={f.path}>{f.path}</option>
+                    ))}
+                  </select>
+                  <input
+                    placeholder="Find field"
+                    value={field}
+                    onChange={(e) => find(e.target.value)}
+                  />
+                </div>
+                <p>
+                  Missing optional fields are not errors.{" "}
+                  {baseline &&
+                    "Delta compares coverage rates in percentage points."}
+                </p>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Field</th>
+                      <th>Filled</th>
+                      <th>Missing</th>
+                      {baseline && <th>Delta</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r) => (
+                      <tr key={r.k}>
+                        <td>{r.k}</td>
+                        <td>
+                          <meter min={0} max={100} value={r.pct} />{" "}
+                          {+r.pct.toFixed(1)}%
+                        </td>
+                        <td>{num(current.total - r.count)}</td>
+                        {baseline && (
+                          <td className={r.diff < 0 ? "q1" : "q4"}>
+                            {r.diff > 0 ? "+" : ""}
+                            {+r.diff.toFixed(1)} pp
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </div>
+        ) : (
+          <p>No matching files.</p>
+        )}
+      </div>
+    </dialog>
+  );
+}
+
 export function Folder({
   rt,
   source,
@@ -28,204 +372,161 @@ export function Folder({
   source: string;
   id: string;
 }) {
-  const [summary, set] = useState<Summary>(),
-    [error, warn] = useState(""),
-    [revision, reload] = useState(0);
-  const [rates, coverage] = useState<Group[]>([]);
-  const current = rt.records[source]?.name;
+  const scan = rt.scan.state?.id === id ? rt.scan.state : undefined;
+  const [focus, set] = useState<string>();
+  const [proposal, receive] = useState<{ file: string; time: string } | null>(
+    null,
+  );
+  const report = scan?.report;
   useEffect(() => {
-    let stale = false;
-    set(undefined);
-    warn("");
-    coverage([]);
-    request("sources/completeness")
-      .then((report) => {
-        if (!stale) coverage(report.groups);
-      })
-      .catch(() => {
-        if (!stale) warn("Completeness unavailable.");
-      });
-    request("sources/summary")
-      .then((s) => {
-        if (!stale) set(s);
-      })
-      .catch((e) => {
-        if (!stale) warn(String(e));
-      });
+    receive(null);
+    if (!report || rt.scan.folder) return;
+    let live = true;
+    const check = () =>
+      request("agent")
+        .then((x) => {
+          if (live) receive(x);
+        })
+        .catch(() => {
+          if (live) receive(null);
+        });
+    check();
+    const timer = setInterval(check, 4000);
     return () => {
-      stale = true;
+      live = false;
+      clearInterval(timer);
     };
-  }, [revision]);
-  if (!summary) return <p>{error || "Inspecting directory…"}</p>;
-  async function choose(path: string) {
-    try {
-      const input = await request(
-        "sources/file?path=" + encodeURIComponent(path),
-      );
-      rt.patch(source, { input, name: path, status: path });
-      warn("");
-    } catch (e) {
-      warn(String(e));
-    }
-  }
-  const totals = new Map<string, number>();
-  let entries = 0,
-    plain = 0;
-  const paths = new Set<string>();
-  for (const f of summary.files) {
-    if (f.error) continue;
-    entries += f.entries;
-    if (!Object.keys(f.resourceTypes).length) plain++;
-    for (const [type, n] of Object.entries(f.resourceTypes))
-      totals.set(type, (totals.get(type) || 0) + n);
-    f.fields.forEach((p) => paths.add(p));
-  }
-  const body = {
-    fields: Array.from(paths)
-      .slice(0, 100)
-      .map((p) => p.slice(0, 100)),
-    resources: [
-      summary.files.length + " files",
-      plain + " non-FHIR JSON files",
-      entries + " Bundle entries",
-      ...rates
-        .flatMap((g) =>
-          g.fields
-            .filter((f) => f.present > 0 && f.present < g.total)
-            .map(
-              (f) =>
-                g.type +
-                "." +
-                f.path.slice(0, 60) +
-                " missing " +
-                (g.total - f.present) +
-                "/" +
-                g.total,
-            ),
-        )
-        .slice(0, 55),
-      ...Array.from(totals, ([k, n]) => k.slice(0, 60) + " × " + n).slice(
-        0,
-        50,
-      ),
-    ],
-    issues: summary.skipped ? [summary.skipped + " skipped"] : [],
-  };
-  const review = rt.records[id]?.review;
-  const busy = review?.pending;
+  }, [report]);
+  const files = [...(scan?.files ?? [])].sort(
+    (a, b) =>
+      level(a) - level(b) || b.errors - a.errors || b.checked - a.checked,
+  );
+  const total = (key: "records" | "checked" | "errors" | "warnings") =>
+    files.reduce((n, f) => n + f[key], 0);
   return (
-    <>
-      <div className="line">
-        Directory · {summary.directory}
-        <button title="Refresh summary" onClick={() => reload(revision + 1)}>
-          <RefreshCw />
-        </button>
-      </div>
-      <CoverageButton label="Directory completeness" />
-      <div className="stats">
-        <div>
-          <strong>{summary.files.length}</strong>Files
-        </div>
-        <div>
-          <strong>{totals.get("Bundle") || 0}</strong>Bundles
-        </div>
-        <div>
-          <strong>{entries}</strong>Entries
-        </div>
-      </div>
-      <DirectoryChecks files={summary.files} choose={choose} />
-      {Array.from(totals, ([k, n]) => (
-        <div key={k} className="line">
-          {k}
-          <b>{n}</b>
-        </div>
-      ))}
-      <div className="line">
-        Other JSON files<b>{plain}</b>
-      </div>
-      {!!summary.skipped && (
-        <div className="bad">{summary.skipped} skipped</div>
-      )}
-      {rates
-        .filter((g) => g.type === "Patient")
-        .map((g) => (
-          <div key={g.type} className="coverage-mini">
-            <h3>Patient · directory coverage</h3>
-            {g.fields
-              .filter((f) =>
-                [
-                  "birthDate",
-                  "identifier",
-                  "gender",
-                  "name",
-                  "telecom",
-                ].includes(f.path),
-              )
-              .map((f) => (
-                <div className="line" key={f.path}>
-                  {f.path}
-                  <meter min="0" max={g.total} value={f.present} />
-                  <b>{Number(((100 * f.present) / g.total).toFixed(2))}%</b>
-                </div>
-              ))}
+    <div className="qa">
+      <DirectoryPicker rt={rt} source={source} />
+      <h3>Directory assessment</h3>
+      <p>
+        Inspect structure, types and field coverage. Run R4 checks for detected
+        FHIR resources. Analysis stops before mapping.
+      </p>
+      {scan?.running ? (
+        <>
+          <div className="line">
+            <b>
+              {scan.done} / {scan.total}
+            </b>
+            {scan.file}
           </div>
-        ))}
-      <div className="agentbox">
-        <details>
-          <summary>Metadata sent to Codex</summary>
-          <pre>{JSON.stringify(body, null, 2)}</pre>
-        </details>
-        <button
-          className="minor"
-          disabled={busy || rt.frozen}
-          onClick={() => rt.review(id, body)}
-        >
-          <Sparkles />
-          {busy ? "Reviewing…" : "Summarize directory"}
-        </button>
-        {review?.key === JSON.stringify(body) && (
-          <p className="answer">{review?.answer}</p>
-        )}
-      </div>
-      <h3>Choose one file for mapping</h3>
-      {error && <p className="bad">{error}</p>}
-      {summary.files.map((f) => (
-        <details key={f.path}>
-          <summary>
-            {f.path} {current === f.path ? " · Selected" : ""}
-          </summary>
-          {f.error ? (
-            <p>{f.error}</p>
-          ) : (
+          <progress value={scan.done} max={scan.total || 1} />
+          <button className="minor" onClick={rt.scan.reset}>
+            Stop scan
+          </button>
+        </>
+      ) : (
+        <div className="qa-actions">
+          <button
+            className="primary"
+            disabled={!!rt.busy}
+            onClick={() => rt.scan.start(id)}
+          >
+            <ScanSearch />
+            {report ? "Rescan" : "Run analysis"}
+          </button>
+          {report && (
             <>
-              <p>
-                {f.records} top-level · {f.entries} entries
-              </p>
-              {!!Object.keys(f.resourceTypes).length && (
-                <CoverageButton file={f.path} label="View file completeness" />
-              )}
-              <button className="minor" onClick={() => choose(f.path)}>
-                Select file
+              <button className="minor" onClick={() => set("")}>
+                <Maximize2 />
+                Report
               </button>
-              {!rt.frozen && (
-                <button
-                  className="minor"
-                  disabled={!!rt.busy}
-                  title="Send structure and diagnostics to Codex to draft new FML"
-                  onClick={() => rt.mapFile(source, f.path)}
-                >
-                  <Sparkles />
-                  Map with Codex
-                </button>
-              )}
-              <pre>
-                {f.fields.join("\n")}
-                {f.fieldsTruncated ? "\n…" : ""}
-              </pre>
+              <Pdf report={report} />
             </>
           )}
-        </details>
-      ))}
-    </>
+        </div>
+      )}
+      {scan?.error && <div className="bad">{scan.error}</div>}
+      {report && !files.length && <p>No visible files in this directory.</p>}
+      {files.length > 0 && (
+        <>
+          <div className="qa-kpis">
+            <div>
+              Files<strong>{num(files.length)}</strong>
+            </div>
+            <div>
+              Input rows<strong>{num(total("records"))}</strong>
+            </div>
+            <div>
+              R4 checked<strong>{num(total("checked"))}</strong>
+            </div>
+          </div>
+          <p>
+            {countLabel(total("errors"), "error")} ·{" "}
+            {countLabel(total("warnings"), "warning")} ·{" "}
+            {files.filter((f) => f.problem).length} unchecked ·{" "}
+            {files.filter((f) => f.kind === "JSON").length} non-FHIR
+          </p>
+          {report && !rt.scan.folder && (
+            <CoverageButton label="Directory heatmap" />
+          )}
+          <h3>Files · priority order</h3>
+          {files.map((f) => (
+            <button
+              key={f.path}
+              className="qa-item"
+              disabled={!report}
+              onClick={() => set(f.path)}
+            >
+              <div>
+                <b>{f.path}</b>
+                <small>
+                  {f.checked
+                    ? (f.findings[0]?.path ?? fileFormat(f))
+                    : fileFormat(f)}{" "}
+                  ·{" "}
+                  {f.checked
+                    ? num(f.checked) + " checked"
+                    : countLabel(f.records, "record")}
+                </small>
+              </div>
+              <span className={"q" + level(f)}>{verdict(f)}</span>
+              <ArrowUpRight />
+            </button>
+          ))}
+          {report && (
+            <p>
+              Snapshot · {new Date(report.time).toLocaleTimeString()} · Base R4
+              only. Local reference warnings may refer to external resources.
+            </p>
+          )}
+        </>
+      )}
+      {report && focus !== undefined && (
+        <Report
+          report={report}
+          focus={focus || undefined}
+          close={() => set(undefined)}
+        />
+      )}
+      {report &&
+        !rt.scan.folder &&
+        proposal &&
+        files.some((f) => f.path === proposal.file) &&
+        !rt.frozen && (
+          <div className="audit-entry">
+            <b>External agent proposal</b>
+            <p>
+              {proposal.file} · {new Date(proposal.time).toLocaleString()}
+            </p>
+            <button
+              className="minor"
+              disabled={!!rt.busy}
+              onClick={() => rt.mapFile(source, proposal.file)}
+            >
+              Review FML in pipeline
+            </button>
+          </div>
+        )}
+    </div>
   );
 }

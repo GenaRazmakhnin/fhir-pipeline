@@ -1,0 +1,331 @@
+.qa {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.qa progress {
+  width: 100%;
+  accent-color: #6451d9;
+}
+.qa-actions,
+.qa-top,
+.qa-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.qa-actions .minor,
+.qa-top .minor {
+  width: auto;
+  margin: 0;
+}
+.qa-kpis {
+  display: flex;
+  gap: 8px;
+  margin: 15px 0 8px;
+}
+.qa-kpis div {
+  flex: 1;
+  padding: 12px 10px;
+  border-radius: 10px;
+  background: #f3f4fa;
+  font-size: 12px;
+  color: #555f79;
+}
+.qa-kpis strong {
+  display: block;
+  color: #252943;
+  font-size: 21px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.qa .qa-item {
+  display: flex;
+  text-align: left;
+  width: 100%;
+  border-top: 1px solid #e5e8f1;
+  border-radius: 0;
+  padding: 11px 4px;
+  font-size: 13px;
+}
+.qa-item div {
+  flex: 1;
+  overflow: hidden;
+}
+.qa-item b,
+.qa-item small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qa-item small {
+  margin-top: 3px;
+  color: #777d94;
+}
+.qa-item span,
+.qa-list span {
+  font-size: 11px;
+  font-weight: 650;
+}
+.q0,
+.q1 {
+  color: #bb354b;
+}
+.q2 {
+  color: #94620d;
+}
+.q3 {
+  color: #6557bc;
+}
+.q4 {
+  color: #157663;
+}
+.qa-dialog {
+  padding: 0;
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: 17px;
+  width: min(1200px, 96vw);
+  height: 91dvh;
+  box-shadow: 0 18px 80px #1618374a;
+  color: #252943;
+  font-size: 14px;
+}
+.qa-dialog::backdrop {
+  background: #111628b0;
+}
+.qa-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.qa-top {
+  padding: 16px 22px;
+  border-bottom: 1px solid #e3e7f1;
+}
+.qa-top > div {
+  flex: 1;
+}
+.qa-top small {
+  color: #6658cb;
+  font-size: 11px;
+  letter-spacing: 1px;
+}
+.qa-top strong {
+  display: block;
+  font-size: 22px;
+  letter-spacing: -0.6px;
+}
+.qa-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(205px, 27%) 1fr;
+}
+.qa-list,
+.qa-body {
+  overflow: auto;
+  padding: 18px;
+}
+.qa-list {
+  background: #f6f7fc;
+  border-right: 1px solid #e3e7f1;
+}
+.qa-list button {
+  width: 100%;
+  display: grid;
+  text-align: left;
+  justify-content: stretch;
+  gap: 4px;
+  padding: 13px;
+  margin: 5px 0;
+  border: 1px solid transparent;
+  overflow-wrap: anywhere;
+}
+.qa-list .picked {
+  background: white;
+  border-color: #b7aaf4;
+  box-shadow: 0 2px 10px #2722540b;
+}
+.qa-body small,
+.qa-list small,
+.qa-body p {
+  color: #68728d;
+}
+.qa-body {
+  padding: 24px 30px;
+}
+.qa-body h2,
+.qa-body h3 {
+  color: #232842;
+  text-transform: none;
+  font-size: 21px;
+  letter-spacing: -0.4px;
+  margin: 6px 0 13px;
+  overflow-wrap: anywhere;
+}
+.qa-body h3 {
+  font-size: 17px;
+  margin-top: 24px;
+}
+.qa-body p {
+  font-size: 13px;
+  margin: 8px 0 14px;
+}
+.qa-finding {
+  background: #fff7e6;
+  border-left: 3px solid #e0b455;
+  padding: 12px 15px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.qa-finding.error {
+  background: #fff0f2;
+  border-color: #dc5670;
+}
+.qa-finding p {
+  margin: 5px 0 0;
+}
+.qa-dialog :is(input, select) {
+  border-radius: 8px;
+  border: 1px solid #d9deea;
+  background: white;
+  padding: 9px;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  max-width: 100%;
+  min-width: 0;
+}
+.qa-list :is(input, select) {
+  width: 100%;
+  margin-bottom: 7px;
+}
+.qa-controls > * {
+  flex: 1;
+}
+.qa-body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.qa-body :is(td, th) {
+  padding: 10px 8px;
+  border-bottom: 1px solid #eceef6;
+  text-align: right;
+  white-space: nowrap;
+}
+.qa-body :is(td, th):first-child {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.qa-body th {
+  position: sticky;
+  top: -24px;
+  background: #f4f5fb;
+  color: #535d78;
+}
+.qa-body tr:hover {
+  background: #f9f8ff;
+}
+.qa-body meter {
+  width: 72px;
+  margin-right: 8px;
+}
+.qa-body meter::-webkit-meter-optimum-value {
+  background: #7663df;
+}
+.qa-source {
+  background: #f6f5fc;
+  border: 1px solid #e4e0f4;
+  border-radius: 11px;
+  padding: 12px;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.qa-source .line {
+  margin: 0 0 7px;
+}
+.qa-source .line b {
+  margin: 0;
+}
+.qa-source .minor {
+  margin: 0;
+  width: auto;
+}
+.qa-source small {
+  display: block;
+  color: #66718e;
+  margin-top: 6px;
+}
+.stage .card > span.running {
+  color: #c6b7ff !important;
+}
+.stage .card > span.done {
+  color: #88e7c8 !important;
+}
+.stage .card > span.failed {
+  color: #ff9fa3 !important;
+}
+@media (max-width: 800px) {
+  .qa-split {
+    grid-template-columns: 1fr;
+    grid-template-rows: 25% 1fr;
+  }
+  .qa-kpis {
+    flex-wrap: wrap;
+  }
+  .qa-body {
+    padding: 12px;
+  }
+  .qa-body meter {
+    display: none;
+  }
+}
+.repair-trace.qa-trace {
+  justify-content: stretch;
+  justify-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  display: grid;
+  gap: 10px;
+  pointer-events: auto;
+  text-align: left;
+  cursor: pointer;
+  font-size: 16px;
+}
+.qa-trace:hover {
+  border-color: #ad9efa;
+  background: #2b2942;
+}
+.qa-trace b span {
+  float: right;
+  color: #b7b5d6;
+  font-weight: 400;
+}
+.qa-trace progress {
+  width: 100%;
+  height: 6px;
+  accent-color: #8b77ff;
+}
+.qa-trace > div {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  color: #bdbbd3;
+  font-size: 14px;
+}
+.qa-trace strong {
+  display: block;
+  color: white;
+  font-size: 25px;
+}
+.qa-trace small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 430px;
+  color: #e6dcff;
+}

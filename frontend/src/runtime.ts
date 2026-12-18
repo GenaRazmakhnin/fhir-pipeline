@@ -1,3 +1,4 @@
+import { useAssessment } from "./useAssessment";
 import type { Audit } from "./audit";
 import {
   applyContract,
@@ -35,7 +36,6 @@ export type RecordState = {
   error?: string;
   status?: string;
   response?: unknown;
-  review?: { key: string; answer?: string; pending: boolean };
 };
 type Records = Record<string, RecordState>;
 export function parse(raw: string) {
@@ -43,6 +43,7 @@ export function parse(raw: string) {
   return JSON.parse(raw.replace(/^\uFEFF/, ""));
 }
 export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
+  const scan = useAssessment();
   const loop = useIterations((id, entry) => {
     const name = entry.name ?? records[ancestors(id).at(-1)?.id ?? ""]?.name;
     set((old) => ({
@@ -128,8 +129,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     !violations(target.id) &&
     nodes.every(
       (n) => path.includes(n) || ["ig", "server"].includes(n.data.kind),
-    ) &&
-    !Object.values(records).some((r) => r.review?.pending);
+    );
   function freeze() {
     if (frozen) {
       lockedRef.current = false;
@@ -140,10 +140,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     loop.cancel(true);
     set((all) =>
       Object.fromEntries(
-        Object.entries(all).map(([id, r]) => [
-          id,
-          { ...r, ...r.effective, review: undefined },
-        ]),
+        Object.entries(all).map(([id, r]) => [id, { ...r, ...r.effective }]),
       ),
     );
     lockedRef.current = true;
@@ -204,6 +201,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     });
   }
   function reset(initial: Records = {}) {
+    scan.reset();
     lockedRef.current = false;
     lock(false);
     log([]);
@@ -230,27 +228,6 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           error: "Could not parse JSON. Check file size and syntax.",
         });
     }
-  }
-  // Keep agent output when the inspector is closed. Edits invalidate pending reviews.
-  async function review(id: string, body: unknown) {
-    if (lockedRef.current) return;
-    const key = JSON.stringify(body);
-    const pending = { key, pending: true };
-    set((all) => ({ ...all, [id]: { ...all[id], review: pending } }));
-    let answer: string;
-    try {
-      answer = (await request("review", body)).summary;
-    } catch (e) {
-      answer = String(e);
-    }
-    set((all) =>
-      all[id]?.review !== pending
-        ? all
-        : {
-            ...all,
-            [id]: { ...all[id], review: { key, answer, pending: false } },
-          },
-    );
   }
   async function deliver(node: Block) {
     const { id } = node;
@@ -302,7 +279,14 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     if (validation) void run(validation, { id, changes });
   }
   function mapFile(source: string, file: string) {
-    if (!file || busy || lockedRef.current || loop.session?.running) return;
+    if (
+      !file ||
+      scan.folder ||
+      busy ||
+      lockedRef.current ||
+      loop.session?.running
+    )
+      return;
     const transforms = nodes.filter(
       (n) =>
         n.data.kind === "transform" && ancestors(n.id).at(-1)?.id === source,
@@ -314,7 +298,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     if (transforms.length !== 1 || checks.length !== 1) {
       patch(source, {
         error:
-          "Connect one FML Transform followed by Validate, or open Map sources in a new tab.",
+          "Connect one FML Transform followed by Validate, or open Source assessment in a new tab.",
       });
       edit(source);
       return;
@@ -349,6 +333,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
         chain[1]?.data.kind === "summary"
       ) {
         edit(chain[1].id);
+        void scan.start(chain[1].id);
         return;
       }
       // A new execution may produce different IDs or timestamps. Invalidate old downstream previews.
@@ -365,7 +350,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           if (old)
             next[id] = draft
               ? { ...cleared(old), previous: undefined }
-              : { ...cleared(old), review: old.review };
+              : { ...cleared(old) };
         });
         return next;
       });
@@ -461,21 +446,18 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
             const passthrough = inventory(data).fhir;
             setBusy("");
             edit(id);
-            void loop.start(
-              "Write a new FHIR R4 mapping from the source schema. Explain each source path, its target and why it belongs there. Preserve populated fields. For compatible fields propose direct copies for human review, noting any semantic assumptions in the reasons. Never translate unknown codes.",
-              {
-                id,
-                source: chain[0].id,
-                input: data,
-                validation,
-                profile,
-                validationIG,
-                mappingIG: pkg?.bytes,
-                code: "",
-                freshFile: draft.file,
-                passthrough,
-              },
-            );
+            void loop.start("Review external FML proposal", {
+              id,
+              source: chain[0].id,
+              input: data,
+              validation,
+              profile,
+              validationIG,
+              mappingIG: pkg?.bytes,
+              code: "",
+              freshFile: draft.file,
+              passthrough,
+            });
             return;
           }
           const pass = state.pass ?? inventory(data).fhir;
@@ -568,6 +550,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     }
   }
   return {
+    edit,
     loop,
     ancestors,
     mapFile,
@@ -581,13 +564,21 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     violations,
     records,
     busy:
-      busy || (loop.session?.running ? loop.session.steps.at(-1)?.node : ""),
+      (scan.state?.running ? scan.state.id : "") ||
+      busy ||
+      (loop.session?.running ? loop.session.steps.at(-1)?.node : ""),
     parent,
     context,
     patch,
     reset,
     run,
-    review,
+    scan: {
+      ...scan,
+      start(id: string) {
+        loop.cancel(true);
+        return scan.start(id);
+      },
+    },
     deliver,
     upstream,
     dropFile,
