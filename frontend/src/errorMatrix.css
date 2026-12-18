@@ -330,3 +330,43 @@
   line-height: 1.45;
   margin-bottom: 6px;
 }
+
+.em-detail .repair-freeze {
+  margin-bottom: 12px;
+  border-color: #c7c1f4;
+}
+.em-detail .repair-freeze .primary {
+  width: 100%;
+  color: white;
+  padding: 10px;
+  white-space: normal;
+}
+.repair-freeze summary,
+.repair-freeze a {
+  font-size: 12px;
+  color: #5344bb;
+  display: block;
+  margin: 10px 0;
+  cursor: pointer;
+}
+.repair-freeze pre {
+  font: 11px/1.5 ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.repair-freeze small {
+  display: block;
+  font-size: 11px;
+  color: #5b6982;
+  margin-top: 9px;
+}
+.repair-freeze aside {
+  background: #edf8f5;
+  color: #185843;
+  margin: 12px 0 0;
+  border-radius: 7px;
+  padding: 10px;
+}
+.repair-freeze [role="alert"] {
+  color: #95243e;
+}

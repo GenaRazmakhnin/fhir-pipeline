@@ -20,7 +20,7 @@ type RecordInfo = {
 export const MatrixFeed = createContext<{ frame?: Frame; online: boolean }>({
   online: false,
 });
-type Frame = RecordInfo & {
+export type Frame = RecordInfo & {
   matrix?: import("./validationMatrix").MatrixOutput;
   project: string;
   graph: Pipeline;
@@ -60,7 +60,31 @@ export function useBroadcast() {
     events.onerror = () => connect(false);
     return () => events.close();
   }, [project]);
-  const frame = latest?.project === project ? latest : undefined;
+  const selected = q.has("matrix") ? q.get("trace") : null;
+  const [pinned, pin] = useState<Frame>();
+  useEffect(() => {
+    let active = true;
+    pin(undefined);
+    if (project && selected && /^[a-f0-9-]{36}$/.test(selected)) {
+      request("projects/" + project + "/broadcasts/" + selected)
+        .then((data) => {
+          if (active) pin(data);
+        })
+        .catch(() => {
+          if (active) pin(undefined);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [project, selected]);
+  const frame = selected
+    ? pinned?.id === selected && pinned.project === project
+      ? pinned
+      : undefined
+    : latest?.project === project
+    ? latest
+    : undefined;
   useEffect(() => {
     if (!frame || last.current === frame.id) return;
     last.current = frame.id;
@@ -165,6 +189,21 @@ function Broadcast({
           </>
         )}
         {trace && <Link to={url}>Follow live</Link>}
+        {frame?.matrix && frame.draft && (
+          <Link
+            to={
+              "?" +
+              new URLSearchParams({
+                project,
+                run: String(frame.snapshot),
+                matrix: frame.path,
+                trace: frame.id,
+              })
+            }
+          >
+            Open in matrix
+          </Link>
+        )}
         <details>
           <summary>History · {history.length}</summary>
           <div>

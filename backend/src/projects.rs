@@ -1,5 +1,6 @@
 //! Durable projects. Only aggregate analysis results are stored. A run publishes its complete
 //! report atomically, so a failing scan never replaces the last good snapshot.
+mod acceptance;
 use crate::native;
 use crate::sources::{FileInfo, Root, Source};
 use axum::{
@@ -89,6 +90,7 @@ async fn open(dir: PathBuf) -> io::Result<SqlitePool> {
         include_str!("../migrations/003.sql"),
         include_str!("../migrations/004.sql"),
         include_str!("../migrations/005.sql"),
+        include_str!("../migrations/006.sql"),
     ];
     if version > steps.len() as i64 {
         return Err(io::Error::other(
@@ -140,6 +142,10 @@ fn routes(state: Studio) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(48 * 1024 * 1024)),
         )
         .route("/api/projects/{id}/versions", get(versions))
+        .route(
+            "/api/projects/{id}/broadcasts/{trace}/freeze",
+            get(acceptance::status).post(acceptance::freeze),
+        )
         .route(
             "/api/projects/{id}/executions",
             get(executions).post(replay),

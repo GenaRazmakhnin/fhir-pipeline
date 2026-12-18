@@ -1,4 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { FrozenRepair } from "./FrozenRepair";
 import { MatrixFeed } from "./Broadcast";
 import { LiveMapping } from "./LiveMapping";
 import { createPortal } from "react-dom";
@@ -58,6 +60,7 @@ function Explorer({
     const i = files?.findIndex((f) => f.path === initial) ?? -1;
     return i >= 0 ? String(i) : "";
   });
+  const [queryParams] = useSearchParams();
   const { frame: feed, online } = useContext(MatrixFeed);
   const frame =
     feed &&
@@ -179,7 +182,9 @@ function Explorer({
         )}
         {snapshot && (
           <span className="em-follow">
-            {!online
+            {queryParams.has("trace")
+              ? "MCP · Saved preview"
+              : !online
               ? "MCP · Connecting…"
               : frame?.state === "running"
               ? "● Live MCP"
@@ -329,7 +334,7 @@ function Explorer({
                       seek(cursor === null ? 0 : null);
                     }}
                   >
-                    {cursor === null ? "Replay" : "End replay"}
+                    {cursor === null ? "Replay steps" : "End replay"}
                   </button>
                 )}
                 {result && (
@@ -376,6 +381,12 @@ function Explorer({
               <button onClick={() => pick({})}>Clear</button>
             )}
           </div>
+          {frame?.state === "passed" &&
+            draft &&
+            output &&
+            cursor === null &&
+            frame.kept != null &&
+            frame.kept >= 100 && <FrozenRepair key={frame.id} frame={frame} />}
           {matches.length === 0 && (
             <p>
               {matrix.skipped
@@ -417,7 +428,7 @@ function Explorer({
         </section>
       </div>
       <footer>
-        {frame && <b>Preview only · Source snapshot unchanged. </b>}
+        {frame && <b>Matrix shows the MCP preview · Source snapshot unchanged. </b>}
         One resource can contribute multiple findings. Select a cell for
         details. Totals cover the selected source. Only aggregate counts and
         field paths are shown.

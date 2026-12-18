@@ -134,6 +134,67 @@ fn branch<'a>(graph: &'a Value, path: &str) -> Result<Vec<&'a Value>> {
     Ok(chain)
 }
 
+// Promote only the transform evaluated by the stored trace. Resolve automatic
+// pass-through on sibling FHIR lanes; replay must never infer a mapping.
+pub fn accepted_settings(
+    graph: &Value,
+    settings: &str,
+    frame: &Value,
+    files: &Value,
+) -> Result<(String, Vec<usize>)> {
+    let mut config = snapshot(graph, settings)?;
+    let path = text(&frame["path"]);
+    let file = frame["file"].as_u64().context("Missing file")? as usize;
+    ensure!(files[file]["path"] == path && files[file]["problem"].is_null());
+    let draft = &frame["draft"];
+    let code = text(&draft["map"]);
+    ensure!(!code.trim().is_empty() && code.len() <= 65536);
+    let proposal = &frame["steps"][draft["step"].as_u64().context("Missing proposal")? as usize];
+    let target = text(&proposal["node"]);
+    let mut indices = vec![];
+    let mut applied = false;
+    for source in list(&graph["nodes"])
+        .iter()
+        .filter(|n| matches!(kind(n), "directory" | "input"))
+    {
+        let index = if let Some(pin) = source["data"]["sourcePath"].as_str() {
+            list(files)
+                .iter()
+                .position(|f| f["path"] == pin)
+                .context("Missing pinned file")?
+        } else {
+            file
+        };
+        let entry = &files[index];
+        ensure!(entry["problem"].is_null());
+        let chain = branch(graph, text(&entry["path"]))?;
+        ensure!(
+            chain[0]["id"] == source["id"],
+            "No verified input for unbound branch"
+        );
+        for n in chain.iter().filter(|n| kind(n) == "transform") {
+            let id = text(&n["id"]);
+            let state = &mut config["settings"][id];
+            if index == file && id == target {
+                ensure!(!applied);
+                state["map"] = json!(code);
+                state["pass"] = json!(false);
+                applied = true;
+            } else if state.get("pass").is_none() && state.get("map").is_none() {
+                ensure!(matches!(text(&entry["kind"]), "FHIR" | "Bundle"));
+                state["pass"] = json!(true);
+            }
+        }
+        indices.push(index);
+    }
+    ensure!(applied);
+    let body = config.to_string();
+    Ok((
+        json!({"body":body,"sha256":hash(body.as_bytes())}).to_string(),
+        indices,
+    ))
+}
+
 pub async fn run(
     graph: &Value,
     settings: &str,

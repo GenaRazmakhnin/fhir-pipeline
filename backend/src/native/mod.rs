@@ -60,7 +60,7 @@ mod tests {
     }
 }
 pub use trace::Trace;
-pub use workflow::run;
+pub use workflow::{accepted_settings, run};
 
 #[cfg(test)]
 mod regression {
