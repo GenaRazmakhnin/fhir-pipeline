@@ -54,7 +54,17 @@ export function CompletenessBoard({
   const [collapsed, fold] = useState(new Set<string>());
   const [focus, select] = useState("");
   const [gaps, toggle] = useState(false);
-  const rows = compare(current, baseline);
+  const rows = useMemo(() => compare(current, baseline), [current, baseline]);
+  const parents = useMemo(
+    () =>
+      new Set(
+        rows.flatMap(({ path }) => {
+          const parts = path.split(".");
+          return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("."));
+        })
+      ),
+    [rows]
+  );
   const matches = rows.filter(
     (r) =>
       (!gaps || r.missing > 0) &&
@@ -66,6 +76,12 @@ export function CompletenessBoard({
       : matches.filter(
           (r) => !Array.from(collapsed).some((p) => r.path.startsWith(p + "."))
         );
+  const lastChild = new Map<string, number>();
+  if (!filter && !gaps)
+    visible.forEach((row, index) => {
+      const end = row.path.lastIndexOf(".");
+      if (end >= 0) lastChild.set(row.path.slice(0, end), index);
+    });
   const firstIssue =
     file?.findings.find(
       (f) => f.severity === "error" && f.path.startsWith(current.type + ".")
@@ -93,9 +109,20 @@ export function CompletenessBoard({
       (s) => s.path === path || s.path === current.type.slice(7) + "." + path
     )?.types;
   const counts = selected?.buckets ?? [];
+  const tree = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = tree.current;
+    const field = list?.querySelector<HTMLElement>('[data-selected="true"]');
+    if (list && field) {
+      const y = field.offsetTop - list.scrollTop;
+      if (y < 0 || y + field.offsetHeight > list.clientHeight)
+        list.scrollTop =
+          field.offsetTop - (list.clientHeight - field.offsetHeight) / 2;
+    }
+  }, [current.type, path, filter, gaps]);
   return (
     <div className="cb">
-      <div className="cb-top">
+      <div className="fill-tools">
         <label>
           <Search size={14} />
           <input
@@ -110,13 +137,12 @@ export function CompletenessBoard({
         </button>
         <div
           className="cb-scale"
-          title="Brighter fields are more frequently populated"
+          title="Darker green means more records have this field"
           aria-label="Field fill rate"
         >
           {levels.map((l, i) => (
             <span key={l} data-fill={i}>
-              {l}
-              {i === 4 ? "%+" : ""}
+              {l}%{i === 4 ? "+" : ""}
             </span>
           ))}
         </div>
@@ -161,19 +187,32 @@ export function CompletenessBoard({
             );
           })}
         </div>
-        <div className="cb-tree" key={current.type}>
-          {visible.map((r) => {
+        <div ref={tree} className="cb-tree" key={current.type}>
+          {visible.map((r, index) => {
             const parts = r.path.split(".");
-            const parent = rows.some((x) => x.path.startsWith(r.path + "."));
+            const parent = parents.has(r.path);
+            const depth = filter || gaps ? 0 : Math.min(6, parts.length - 1);
             const closed = collapsed.has(r.path);
             return (
               <div
-                className="cb-row"
+                className="fill-line"
                 key={r.path}
                 data-fill={shade(r.percent)}
                 data-selected={r === selected}
-                style={{ paddingLeft: Math.min(6, parts.length - 1) * 14 + 4 }}
+                style={{ marginLeft: depth * 16 }}
+                data-child={depth > 0}
               >
+                {Array.from({ length: depth }, (_, level) => {
+                  const ancestor = parts.slice(0, level + 1).join(".");
+                  return (lastChild.get(ancestor) ?? -1) > index ? (
+                    <span
+                      aria-hidden="true"
+                      className="fill-branch"
+                      key={level}
+                      style={{ left: -7 - 16 * (depth - level - 1) }}
+                    />
+                  ) : null;
+                })}
                 {parent && !filter && !gaps ? (
                   <button
                     aria-label={(closed ? "Expand " : "Collapse ") + r.path}
@@ -197,10 +236,15 @@ export function CompletenessBoard({
                   onClick={() => select(r.path)}
                 >
                   <span>{filter || gaps ? r.path : parts.at(-1)}</span>
-                  {fields.get(r.path)?.schemaType && (
-                    <em>{fields.get(r.path)?.schemaType}</em>
+                  <em>
+                    {fields.get(r.path)?.schemaType ??
+                      fields.get(r.path)?.quality?.observed.join(" / ")}
+                  </em>
+                  {r.delta !== null && (
+                    <small data-change={Math.sign(r.delta)}>
+                      {delta(r.delta)}
+                    </small>
                   )}
-                  {r.delta !== null && <small>{delta(r.delta)}</small>}
                   <b>{current.total ? percent(r.percent) : "—"}</b>
                 </button>
               </div>
@@ -208,7 +252,7 @@ export function CompletenessBoard({
           })}
           {!visible.length && <div className="cb-none">No matching paths</div>}
         </div>
-        <div className="cb-inspect" aria-live="polite">
+        <div className="cb-inspect" key={key} aria-live="polite">
           {selected && (
             <>
               <span>{current.type}</span>
