@@ -14,6 +14,7 @@ const config = z.object({
   pass: z.boolean().optional(),
   profile: text.optional(),
   declare: z.boolean().optional(),
+  connection: z.enum(["default", "aidbox"]).optional(),
   archive: checksum.optional(),
   contract: z
     .object({
@@ -108,6 +109,7 @@ export function serializeFrozen(
           mask,
           profile,
           declare,
+          connection: records[id]?.connection,
           archive: bytes && pin(bytes),
           policy: policy && {
             ...resolveConditions(policy),

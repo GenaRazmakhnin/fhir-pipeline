@@ -10,3 +10,4 @@ target/
 examples/sources/patients-baseline.json
 /backend/.agent/
 /output/pdf/
+/.pipeline-studio/

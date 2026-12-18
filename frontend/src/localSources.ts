@@ -39,7 +39,7 @@ function table(text: string, delimiter: string) {
   return rows;
 }
 
-async function parse(file: File, path: string) {
+export async function parse(file: File, path: string) {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(
       await file.arrayBuffer(),

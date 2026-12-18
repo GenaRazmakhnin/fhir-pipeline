@@ -17,8 +17,8 @@ const verdict = (f: FileReport) =>
   (f.errors
     ? num(f.errors) + (f.errors === 1 ? " error" : " errors")
     : f.warnings
-      ? num(f.warnings) + (f.warnings === 1 ? " warning" : " warnings")
-      : labels[level(f)]);
+    ? num(f.warnings) + (f.warnings === 1 ? " warning" : " warnings")
+    : labels[level(f)]);
 const countLabel = (n: number, label: string) =>
   num(n) + " " + label + (n === 1 ? "" : "s");
 export function ScanTrace({ rt }: { rt: Runtime }) {
@@ -37,8 +37,8 @@ export function ScanTrace({ rt }: { rt: Runtime }) {
         {scan.running
           ? "Analyzing directory"
           : scan.error
-            ? "Scan stopped"
-            : "Assessment complete"}{" "}
+          ? "Scan stopped"
+          : "Assessment complete"}{" "}
         <span>
           {scan.done} / {scan.total} files
         </span>
@@ -66,7 +66,7 @@ export function ScanTrace({ rt }: { rt: Runtime }) {
     </button>
   );
 }
-function Pdf({ report }: { report: Assessment }) {
+export function Pdf({ report }: { report: Assessment }) {
   const [state, set] = useState("PDF");
   return (
     <button
@@ -82,11 +82,11 @@ function Pdf({ report }: { report: Assessment }) {
           if (!response.ok) throw Error();
           const pdf = await reportPdf(
             report,
-            new Uint8Array(await response.arrayBuffer()),
+            new Uint8Array(await response.arrayBuffer())
           );
           const a = document.createElement("a");
           a.href = URL.createObjectURL(
-            new Blob([new Uint8Array(pdf)], { type: "application/pdf" }),
+            new Blob([new Uint8Array(pdf)], { type: "application/pdf" })
           );
           a.download = "source-quality.pdf";
           a.click();
@@ -103,12 +103,14 @@ function Pdf({ report }: { report: Assessment }) {
   );
 }
 
-function Report({
+export function Report({
   useFile,
+  jsonOnly,
   report,
   focus,
   close,
 }: {
+  jsonOnly?: boolean;
   useFile?: (file: string) => Promise<void>;
   report: Assessment;
   focus?: string;
@@ -118,7 +120,7 @@ function Report({
   const dialog = useRef<HTMLDialogElement>(null);
   const files = [...report.files].sort(
     (a, b) =>
-      level(a) - level(b) || b.errors - a.errors || b.checked - a.checked,
+      level(a) - level(b) || b.errors - a.errors || b.checked - a.checked
   );
   const [path, select] = useState(focus ?? files[0]?.path);
   const [filter, search] = useState("");
@@ -129,7 +131,7 @@ function Report({
   const matches = files.filter(
     (f) =>
       (scope < 0 || level(f) === scope) &&
-      f.path.toLowerCase().includes(filter.toLowerCase()),
+      f.path.toLowerCase().includes(filter.toLowerCase())
   );
   const file = matches.find((f) => f.path === path) ?? matches[0];
   const groups = file?.groups ?? [];
@@ -138,7 +140,7 @@ function Report({
     groups.find((g) => g.type !== "Bundle") ??
     groups[0];
   const others = files.filter(
-    (f) => f !== file && f.groups.some((g) => g.type === current?.type),
+    (f) => f !== file && f.groups.some((g) => g.type === current?.type)
   );
   const baseline = others
     .find((f) => f.path === base)
@@ -160,7 +162,7 @@ function Report({
         a.diff - b.diff ||
         Number(!a.count) - Number(!b.count) ||
         a.pct - b.pct ||
-        a.k.localeCompare(b.k),
+        a.k.localeCompare(b.k)
     );
   useEffect(() => {
     const el = dialog.current!;
@@ -223,22 +225,24 @@ function Report({
               {fileFormat(file)} · {num(file.size)} bytes
             </small>
             <h2>{file.path}</h2>
-            {useFile && !file.problem && (
-              <button
-                className="primary"
-                disabled={status === "Loading…"}
-                onClick={async () => {
-                  note("Loading…");
-                  try {
-                    await useFile(file.path);
-                  } catch {
-                    note("Cannot load this file. Rescan the directory.");
-                  }
-                }}
-              >
-                Open in Data contract
-              </button>
-            )}
+            {useFile &&
+              (!jsonOnly || /\.json$/i.test(file.path)) &&
+              !file.problem && (
+                <button
+                  className="primary"
+                  disabled={status === "Loading…"}
+                  onClick={async () => {
+                    note("Loading…");
+                    try {
+                      await useFile(file.path);
+                    } catch {
+                      note("Cannot load this file. Rescan the directory.");
+                    }
+                  }}
+                >
+                  Open in Data contract
+                </button>
+              )}
             {status && <p>{status}</p>}
             <div className="qa-kpis">
               {(file.checked
@@ -395,10 +399,10 @@ export function Folder({
   const scan = rt.scan.state?.id === id ? rt.scan.state : undefined;
   const [focus, set] = useState<string>();
   const [proposal, receive] = useState<{ file: string; time: string } | null>(
-    null,
+    null
   );
   const target = rt.nodes.find(
-    (n) => n.data.kind === "contract" && rt.parent(n.id)?.id === id,
+    (n) => n.data.kind === "contract" && rt.parent(n.id)?.id === id
   );
   const report = scan?.report;
   useEffect(() => {
@@ -422,7 +426,7 @@ export function Folder({
   }, [report, rt.frozen, rt.scan.folder]);
   const files = [...(scan?.files ?? [])].sort(
     (a, b) =>
-      level(a) - level(b) || b.errors - a.errors || b.checked - a.checked,
+      level(a) - level(b) || b.errors - a.errors || b.checked - a.checked
   );
   // Explicit demo links follow one file once. Applying a draft remains manual.
   const followed = useRef(false);
@@ -455,8 +459,8 @@ export function Folder({
             {!report
               ? "Analyzing sources…"
               : !report.files.some((f) => f.path === follow && !f.problem)
-                ? "File unavailable for review."
-                : "Waiting for a matching proposal. The graph will test it locally. Applying changes requires approval."}
+              ? "File unavailable for review."
+              : "Waiting for a matching proposal. The graph will test it locally. Applying changes requires approval."}
           </p>
         </div>
       )}
@@ -540,7 +544,7 @@ export function Folder({
                 <b>{f.path}</b>
                 <small>
                   {f.checked
-                    ? (f.findings[0]?.path ?? fileFormat(f))
+                    ? f.findings[0]?.path ?? fileFormat(f)
                     : fileFormat(f)}{" "}
                   ·{" "}
                   {f.checked
@@ -567,7 +571,7 @@ export function Folder({
             target && !rt.frozen && !rt.busy
               ? async (file) => {
                   const input = await rt.scan.get(
-                    "sources/file?path=" + encodeURIComponent(file),
+                    "sources/file?path=" + encodeURIComponent(file)
                   );
                   rt.patch(source, { input, name: file, status: file });
                   set(undefined);

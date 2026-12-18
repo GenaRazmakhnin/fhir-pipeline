@@ -1,3 +1,4 @@
+import type { Connection } from "./Connections";
 import { DependencyPicker, ProfileSummary } from "./ProfileSummary";
 import { ProfileEditor } from "./ProfileEditor";
 import { ProfileReport } from "./ProfileReport";
@@ -343,33 +344,90 @@ function Findings({ report, previous }: { report: Report; previous?: Report }) {
   );
 }
 function Server({ rt, node }: Props) {
-  const [server, update] = useState<{ configured: boolean; url: string }>();
-  const [error, warn] = useState("");
+  const [servers, update] = useState<Connection[]>([]);
+  const [error, warn] = useState(""),
+    [checking, wait] = useState(false);
+  const [check, set] = useState<{ data: unknown; result: string }>();
   useEffect(() => {
     request("destination")
-      .then(update)
-      .catch((e) => warn(String(e)));
+      .then((r) => update(r.connections))
+      .catch(() => warn("Cannot load connections"));
   }, []);
   const r = rt.records[node.id];
+  const server = servers.find((t) => t.id === (r?.connection ?? "default"));
   return (
     <>
-      <h3>FHIR R4 endpoint</h3>
+      <h3>FHIR connection</h3>
+      <select
+        className="field"
+        aria-label="FHIR connection"
+        value={r?.connection ?? "default"}
+        disabled={!!rt.busy || rt.frozen || checking}
+        onChange={(e) => {
+          set(undefined);
+          rt.patch(node.id, { connection: e.target.value });
+        }}
+      >
+        {!servers.some((s) => s.id === "default") && (
+          <option value="default">Select a server</option>
+        )}
+        {servers.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+      <p>{error || server?.url || "Connection unavailable"}</p>
+      <a href="?settings" target="_blank" rel="noopener">
+        Connection settings ↗
+      </a>
       <p>
-        {error ||
-          server?.url ||
-          (server
-            ? "Set FHIR_SERVER_URL on the backend."
-            : "Checking configuration…")}
+        A collection Bundle is sent as one resource. Remote checks send the
+        prepared payload without creating it.
       </p>
-      <p>
-        Send one validated resource. A collection Bundle is stored as one
-        resource.
-      </p>
+      <button
+        className="minor"
+        disabled={!server || checking || !!rt.busy || r?.output === undefined}
+        onClick={async () => {
+          if (
+            !server ||
+            !confirm("Send this resource for validation to " + server.url + "?")
+          )
+            return;
+          wait(true);
+          set(undefined);
+          try {
+            const result = await request("destination", {
+              connection: server.id,
+              confirm: true,
+              validate_only: true,
+              resource: r.output,
+            });
+            set({
+              data: r.output,
+              result: result.valid
+                ? "Remote check passed"
+                : "Failed remote validation · " + result.errors + " errors",
+            });
+          } catch (e) {
+            set({
+              data: r.output,
+              result: e instanceof Error ? e.message : "Remote check failed",
+            });
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        {checking ? "Validating…" : "Check on server"}
+      </button>
+      {check && check.data === r?.output && <p role="status">{check.result}</p>}
       {r?.output !== undefined && <Preview value={r.output} />}
       <button
         className="primary"
         disabled={
-          !server?.configured ||
+          !server ||
+          checking ||
           !!rt.busy ||
           r?.output === undefined ||
           !!r?.response
@@ -716,7 +774,7 @@ export function Inspector(
                   id,
                   source: parent?.id || id,
                   input,
-                  code: pass ? "" : (r.map ?? propose(input)),
+                  code: pass ? "" : r.map ?? propose(input),
                   passthrough: pass,
                   mappingIG: pkg?.bytes,
                   validation:

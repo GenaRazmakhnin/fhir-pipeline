@@ -31,7 +31,7 @@ export function resolveConditions(policy: Policy): Policy {
   return {
     ...policy,
     rules: policy.rules.map((r) =>
-      r.condition === undefined ? r : { ...r, expression: lookup(r.condition) },
+      r.condition === undefined ? r : { ...r, expression: lookup(r.condition) }
     ),
   };
 }
@@ -45,7 +45,7 @@ const tokens =
 // The engine still performs type and syntax checks on the expanded map.
 function guard(name: string, expression: string) {
   const code = expression.replace(tokens, (part) =>
-    part.startsWith("'") || part.startsWith("`") ? " " : part,
+    part.startsWith("'") || part.startsWith("`") ? " " : part
   );
   const invalid = () => Error("Expected one FHIRPath expression in " + name);
   if (/[;'"\`]|->|\/\/|\/\*|@condition\b/.test(code)) throw invalid();
@@ -58,12 +58,39 @@ function guard(name: string, expression: string) {
   return "(" + expression + ")";
 }
 
-export function expandFml(fml: string, policy?: Library): string {
+export type Substitution = { start: number; end: number; length: number };
+export function sourcePosition(
+  changes: Substitution[],
+  pos: number,
+  right = false
+) {
+  let diff = 0;
+  for (const c of changes) {
+    if (pos < c.start + diff) break;
+    if (pos < c.start + diff + c.length) return right ? c.end : c.start;
+    diff += c.length - (c.end - c.start);
+  }
+  return pos - diff;
+}
+export function expandFml(
+  fml: string,
+  policy?: Library,
+  changes?: Substitution[]
+): string {
   if (!fml.includes("@condition")) return fml;
   const lookup = indexConditions(policy);
-  return fml.replace(tokens, (token, name?: string) => {
-    if (!token.startsWith("@condition")) return token;
-    if (!name) throw Error("Use @condition(Name) in FML.");
-    return guard(name, lookup(name));
-  });
+  return fml.replace(
+    tokens,
+    (token, name: string | undefined, offset: number) => {
+      if (!token.startsWith("@condition")) return token;
+      if (!name) throw Error("Use @condition(Name) in FML.");
+      const text = guard(name, lookup(name));
+      changes?.push({
+        start: offset,
+        end: offset + token.length,
+        length: text.length,
+      });
+      return text;
+    }
+  );
 }

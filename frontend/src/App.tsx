@@ -1,3 +1,8 @@
+import { Connections } from "./Connections";
+import { Projects } from "./Projects";
+import { openProject, type OpenProject } from "./projectEditor";
+import { serializeFrozen } from "./frozen";
+import { request } from "./inventory";
 import { McpSetup } from "./McpSetup";
 import { FrozenControls } from "./FrozenControls";
 import { Builder, Execution } from "./Workflow";
@@ -87,7 +92,7 @@ function snapshot({ title, nodes, edges }: Pipeline) {
       edges: edges.map(({ selected: _selected, ...edge }) => edge),
     },
     null,
-    2,
+    2
   );
 }
 
@@ -102,7 +107,7 @@ function Palette({
   const matches = kinds.filter((k) =>
     (library[k].title + " " + library[k].detail)
       .toLowerCase()
-      .includes(query.trim().toLowerCase()),
+      .includes(query.trim().toLowerCase())
   );
   return (
     <aside>
@@ -146,7 +151,7 @@ function Palette({
                 </button>
               ))}
           </section>
-        ),
+        )
       )}
       {!matches.length && <p>No matching blocks</p>}
       <p className="hint">Drag a block onto the canvas or click to add it.</p>
@@ -178,21 +183,60 @@ function Zoom() {
   );
 }
 
-function Studio() {
-  const [graph, set] = useState(load);
+function Studio({ workspace }: { workspace?: OpenProject }) {
+  const [graph, set] = useState(() => workspace?.graph ?? load());
+  const [rev, setRev] = useState(workspace?.head ?? 0);
+  const [saving, store] = useState(false);
+  const [savedVersion, version] = useState(workspace?.revision ?? 0);
   const [open, show] = useState(() => window.innerWidth > 800);
   const [saved, save] = useState(false);
   const [editing, edit] = useState<string | undefined>(
-    profiles ? "contract" : sources ? "summary" : undefined,
+    profiles
+      ? "contract"
+      : workspace && params.has("file")
+      ? workspace.graph.nodes.find((n) => n.data.kind === "contract")?.id ??
+        "summary"
+      : sources
+      ? "summary"
+      : undefined
   );
   const flow = useReactFlow<Block, Edge>();
   const canvas = useRef<HTMLElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const { nodes, edges } = graph;
-  const rt = useRuntime(graph, edit);
+  const rt = useRuntime(graph, edit,workspace?.get);
+  useEffect(() => {
+    if (!workspace) return;
+    if (workspace.frozen) rt.restore(workspace.settings);
+    else rt.reset(workspace.settings);
+    const summary = nodes.find((n) => n.data.kind === "summary");
+    if (workspace.report && summary)
+      rt.scan.loadReport(summary.id, workspace.report);
+  }, [workspace]);
+  async function saveProject() {
+    if (!workspace) return;
+    store(true);
+    try {
+      const { revision } = await request(
+        "projects/" + workspace.id + "/workflow",
+        {
+          revision: rev,
+          graph: JSON.parse(snapshot(graph)),
+          settings: serializeFrozen(graph, rt.records),
+          frozen: rt.frozen,
+        }
+      );
+      setRev(revision);
+      version(revision);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Cannot save pipeline.");
+    } finally {
+      store(false);
+    }
+  }
   const analysis = nodes.find(
     (n) =>
-      n.data.kind === "summary" && rt.parent(n.id)?.data.kind === "directory",
+      n.data.kind === "summary" && rt.parent(n.id)?.data.kind === "directory"
   );
   function analyze() {
     if (analysis) {
@@ -256,7 +300,7 @@ function Studio() {
   useEffect(() => {
     const timer = setTimeout(
       () => void flow.fitView({ ...fit, duration: 170 }),
-      70,
+      70
     );
     return () => clearTimeout(timer);
   }, [visible, open, flow, !!rt.loop.session, locked]);
@@ -269,7 +313,7 @@ function Studio() {
   }
   useEffect(() => {
     try {
-      if (sources) return;
+      if (sources || workspace) return;
       localStorage.setItem(storageKey, json);
       save(true);
     } catch {
@@ -290,7 +334,7 @@ function Studio() {
         nodes.some(
           (n) =>
             Math.abs(n.position.x - node.position.x) < 190 &&
-            Math.abs(n.position.y - node.position.y) < 130,
+            Math.abs(n.position.y - node.position.y) < 130
         )
       ) {
         node.position.y += 150;
@@ -304,12 +348,16 @@ function Studio() {
   return (
     <div className="studio">
       <header>
-        <div className="brand">
+        <a
+          href={workspace ? "?project=" + workspace.id : "/"}
+          className="brand"
+          title="Back to projects"
+        >
           <span>
             <Layers size={21} />
           </span>
-          FHIR Pipeline
-        </div>
+          {workspace ? "Project" : "Projects"}
+        </a>
         <ChevronRight className="separator" size={16} />
         <input
           className="title"
@@ -334,16 +382,48 @@ function Studio() {
         >
           <Pencil />
         </button>
-        <span className="status">
-          {saved && <Check size={15} />}
-          {sources ? "Session only" : saved ? "Layout saved" : "Not saved"}
-        </span>
+        {workspace ? (
+          <>
+            <span className="status">
+              {savedVersion ? "Version " + savedVersion : "New pipeline"}
+            </span>
+            <button
+              className="minor"
+              disabled={saving || !!rt.busy || !!rt.loop.session?.running}
+              onClick={saveProject}
+              title="Saves graph, conditions, FML and packages on this server. Excludes input documents."
+            >
+              {saving ? "Saving…" : "Save version"}
+            </button>
+          </>
+        ) : (
+          <span className="status">
+            {saved && <Check size={15} />}
+            {sources ? "Session only" : saved ? "Layout saved" : "Not saved"}
+          </span>
+        )}
         <div className="demo-links">
-          {!profiles && <a href="?profiles&live&compare" target="_blank" rel="noopener" className="minor">Observation demo</a>}
-          <a href="?mcp" target="_blank" rel="noopener" title="Live MCP setup">MCP setup</a>
+          {!workspace && !profiles && (
+            <a
+              href="?profiles&live&compare"
+              target="_blank"
+              rel="noopener"
+              className="minor"
+            >
+              Observation demo
+            </a>
+          )}
+          <a
+            href="?settings"
+            target="_blank"
+            rel="noopener"
+            title="Connections & MCP"
+          >
+            Settings
+          </a>
         </div>
         {sources ? (
-          <a href="/">Editor</a>
+          <a href="?editor">Editor</a>
         ) : (
           <a href="?sources" target="_blank" rel="noopener">
             Sources
@@ -362,7 +442,7 @@ function Studio() {
               : "Valid sample"}
           </a>
         )}
-        {analysis && (
+        {!workspace && analysis && (
           <button
             className="primary"
             disabled={!!rt.busy || building}
@@ -431,7 +511,7 @@ function Studio() {
           )}
         </button>
         {!building && <FrozenControls rt={rt} graph={graph} />}
-        {!rt.scan.folder && !profiles && (
+        {!workspace && !rt.scan.folder && !profiles && (
           <CoverageButton
             launch
             file={
@@ -441,7 +521,7 @@ function Studio() {
             }
           />
         )}
-        {!profiles && !locked && (
+        {!workspace && !profiles && !locked && (
           <a
             className="export"
             href={
@@ -537,7 +617,7 @@ function Studio() {
                             ? "context-edge"
                             : undefined,
                       },
-                      g.edges,
+                      g.edges
                     ),
                   }))
                 }
@@ -593,11 +673,43 @@ function Studio() {
   );
 }
 
+function ProjectEditor({ id }: { id: string }) {
+  const [loaded, load] = useState<OpenProject>(),
+    [error, fail] = useState("");
+  useEffect(() => {
+    let stop = false;
+    openProject(id, params)
+      .then((w) => {
+        if (!stop) load(w);
+      })
+      .catch((e) => {
+        if (!stop) fail(e.message);
+      });
+    return () => {
+      stop = true;
+    };
+  }, [id]);
+  return loaded ? (
+    <Studio workspace={loaded} />
+  ) : (
+    <div className="ps">
+      <article>
+        {error || "Loading project…"}
+        <a href={"?project=" + encodeURIComponent(id)}>Back to project</a>
+      </article>
+    </div>
+  );
+}
 export default function App() {
+  if (params.has("settings")) return <Connections />;
   if (params.has("mcp")) return <McpSetup />;
+  if (!sources && !params.has("editor") && !params.has("coverage"))
+    return <Projects />;
+  const id = params.get("project");
+
   return (
     <ReactFlowProvider>
-      <Studio />
+      {id ? <ProjectEditor id={id} /> : <Studio />}
     </ReactFlowProvider>
   );
 }

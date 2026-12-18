@@ -1,3 +1,4 @@
+import { PathEditor } from "./PathEditor";
 import { Plus, Trash2 } from "lucide-react";
 import type { Policy, ProfileResult } from "./profileTypes";
 
@@ -5,11 +6,13 @@ export function ConditionLibrary({
   draft,
   update,
   result,
+  disabled,
   openRule,
 }: {
   draft: Policy;
   update: (next: Partial<Policy>) => void;
   result?: ProfileResult;
+  disabled?: boolean;
   openRule: (id: string) => void;
 }) {
   const conditions = draft.conditions ?? [];
@@ -86,16 +89,15 @@ export function ConditionLibrary({
                 <Trash2 />
               </button>
             </div>
-            <label className="pe-cell pe-expression">
+            <div className="pe-cell pe-expression">
               FHIRPath
-              <textarea
-                rows={2}
-                spellCheck={false}
-                placeholder="subject.exists()"
+              <PathEditor
+                disabled={disabled}
                 value={expression}
-                onChange={(e) => change(name, e.target.value)}
+                resource={linked[0]?.type ?? ""}
+                onChange={(v) => change(name, v)}
               />
-            </label>
+            </div>
             <div className="pe-row">
               <small>{linked.length} linked rules</small>
               {linked.map((r) => {

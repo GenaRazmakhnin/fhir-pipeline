@@ -15,31 +15,46 @@ test("stdio advertises analysis and proposal tools without invoking an agent", a
       new StdioClientTransport({
         command: process.execPath,
         args: [new URL("../../scripts/mcp.mjs", import.meta.url).pathname].map(
-          decodeURIComponent,
+          decodeURIComponent
         ),
-      }),
+      })
     );
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
       "compare_coverage",
       "compare_profiles",
+      "compare_snapshots",
+      "create_project",
       "explain_constraint",
+      "get_findings",
       "inspect_live",
       "inspect_profile",
       "inspect_source",
+      "list_assessments",
       "list_packages",
+      "list_projects",
       "list_sources",
+      "list_versions",
       "open_live",
       "preview_live",
       "propose_mapping",
       "propose_profile_override",
+      "run_assessment",
+      "run_frozen",
       "simulate_decisions",
       "suggest_profile_rules",
       "validate_contract",
     ]);
     assert.deepEqual(
       tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name),
-      ["propose_mapping", "open_live", "preview_live"],
+      [
+        "propose_mapping",
+        "open_live",
+        "preview_live",
+        "create_project",
+        "run_assessment",
+        "run_frozen",
+      ]
     );
   } finally {
     await client.close();
@@ -85,7 +100,7 @@ test("MCP validates proposals in WASM, withholds source values and only writes a
     });
     assert.equal(
       delta.fields.find((f) => f.path === "birthDate").deltaPoints,
-      100,
+      100
     );
     assert.ok(
       (
@@ -93,7 +108,7 @@ test("MCP validates proposals in WASM, withholds source values and only writes a
           name: "inspect_source",
           arguments: { file: "../invalid.json" },
         })
-      ).isError,
+      ).isError
     );
     assert.deepEqual(await readdir(directory), []);
     const decisions = ["id", "birthDate"].map((key) => ({
@@ -114,7 +129,7 @@ test("MCP validates proposals in WASM, withholds source values and only writes a
     assert.equal(lost.kept, 50);
     assert.equal(lost.valid, false);
     const complete = await publish(
-      draft + " src.birthDate as d -> tgt.birthDate = d;\n}",
+      draft + " src.birthDate as d -> tgt.birthDate = d;\n}"
     );
     assert.equal(complete.valid, true);
     assert.equal(complete.kept, 100);

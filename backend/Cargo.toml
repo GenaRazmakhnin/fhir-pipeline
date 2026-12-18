@@ -5,9 +5,13 @@ edition = "2024"
 publish = false
 
 [dependencies]
+octofhir-fhirpath = { version = "=0.5.14", default-features = false, features = ["lsp-stdio"] }
+octofhir-fhirschema = { version = "=0.4.1", default-features = false }
+sha2 = "0.10"
+base64 = "0.22"
 axum = "0.8"
 getrandom = "0.4"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "sync", "time", "process", "io-util"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 cap-std = "4"
@@ -16,3 +20,11 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 [dev-dependencies]
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
+
+[dependencies.sqlx]
+version = "0.9"
+default-features = false
+features = ["sqlite", "runtime-tokio"]
+
+[profile.dev]
+debug = 0

@@ -1,3 +1,4 @@
+import { PathEditor } from "./PathEditor";
 import { resolveConditions } from "./conditions";
 import { useState, useRef, useEffect, useMemo } from "react";
 import {
@@ -147,9 +148,11 @@ function restore(json: string, packages: PackageInfo[]): Policy {
 }
 
 function Condition({
+  disabled,
   rule,
   patch,
 }: {
+  disabled: boolean;
   rule: Decision;
   patch: (v: Partial<Decision>) => void;
 }) {
@@ -245,14 +248,15 @@ function Condition({
         constants. Expressions are included in policy exports.
       </small>
       <div className="pe-row" style={{ marginTop: 12 }}>
-        <label className="pe-cell pe-grow">
+        <div className="pe-cell pe-grow">
           Active FHIRPath
-          <input
-            spellCheck={false}
+          <PathEditor
+            disabled={disabled}
+            resource={rule.type}
             value={rule.expression}
-            onChange={(e) => patch({ expression: e.target.value })}
+            onChange={(expression) => patch({ expression })}
           />
-        </label>
+        </div>
         <button className="minor" onClick={() => patch({ expression: "true" })}>
           All {rule.type}
         </button>
@@ -1096,6 +1100,7 @@ function Designer({
           )}
           {tab === 4 && (
             <ConditionLibrary
+              disabled={locked}
               draft={draft}
               update={update}
               result={result}
@@ -1435,7 +1440,7 @@ function Designer({
                             </code>
                           </div>
                         ) : (
-                          <Condition rule={r} patch={patch} />
+                          <Condition disabled={locked} rule={r} patch={patch} />
                         )}
                         <code>{r.profile}</code>
                       </div>
@@ -1567,7 +1572,8 @@ export function ProfileEditor(props: Props) {
   useEffect(() => {
     const q = new URLSearchParams(location.search);
     if (
-      !opened.current && !disabled &&
+      !opened.current &&
+      !disabled &&
       q.has("profiles") &&
       q.has("live") &&
       policy &&

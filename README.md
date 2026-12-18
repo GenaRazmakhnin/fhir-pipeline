@@ -1,6 +1,6 @@
 # FHIR Pipeline
 
-Local React Flow studio with a Rust (Axum) API and an in-browser OctoFHIR R4 WASM runtime. Use synthetic data on a trusted development network. The API has no authentication.
+Local React Flow studio with a Rust (Axum) API and OctoFHIR R4 WASM in the browser and a local Node 24 worker. Use synthetic data on a trusted development network. The API has no authentication.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ node scripts/generate-demo.mjs
 FHIR_SOURCE_DIR=examples/sources npm run dev
 ```
 
-Open [the editor](http://127.0.0.1:5173/) or [the demo comparison](http://127.0.0.1:5173/?coverage=patients-10000.json&baseline=patients-baseline.json).
+Open [Projects](http://127.0.0.1:5173/), [the standalone editor](http://127.0.0.1:5173/?editor) or [the demo comparison](http://127.0.0.1:5173/?coverage=patients-10000.json&baseline=patients-baseline.json).
 The generator creates two git-ignored synthetic 10,000-Patient Bundles. The editor also works without these files.
 
 Vite proxies `/api` to the local server on port 3000. Check [health](http://127.0.0.1:5173/api/health).
@@ -24,6 +24,24 @@ npm run dev:web
 ```
 
 The directory browser includes JSON files up to eight folders deep and skips hidden files and symlinks. Limits are 16 MiB per file, 10,000 scanned directory entries, 256 JSON files and 64 MiB per aggregate scan. The completeness API limits reports to 250,000 resources, 64 types and 256 paths per type. Check skipped and truncated flags when interpreting reports.
+
+## Shared projects
+
+1. Open Projects and register a name and a relative folder under the API host's `FHIR_SOURCE_DIR`. Leave the folder blank to use its root. Use a dedicated folder with synthetic data. Any client with API access can read sources, including files outside a selected project under that root.
+2. Start an assessment. The API runs a local worker even when the browser closes. Supported formats are JSON, JSONL, NDJSON, CSV and TSV. Limits per run are 256 files, 16 MiB each and 64 MiB total. Review unreadable and skipped files separately. Base R4 checks apply to detected FHIR resources. Missing optional fields affect coverage only.
+3. Open a finding, review coverage and export a PDF. For further work, open the file in Data contract. The editor verifies the current file against its snapshot hash. Attach IG packages and conditions as needed. Ctrl+Space requests FHIRPath completions from the API or FML completions from the browser WASM runtime.
+4. **Save version** explicitly stores the graph, FML, rules and packages. Concurrent saves against the same revision conflict. Freeze a successful pipeline and save again to enable **Versions → Run on server**. Replay supports a single data path with final validation. It checks the file hash again and records aggregate results without delivery. It does not pin the WASM engine version or store the input bytes.
+
+The Rust API maintains SQLite in `.pipeline-studio/studio.db` under the repository root or `PIPELINE_DATA_DIR`. Use one API process per database. Interrupted assessments are marked on restart. Keep this directory private and outside the source tree. Names, paths, hashes, field names, rules, map literals and IG packages may contain sensitive metadata. The browser can still open source documents for editing. Treat the entire development network as trusted.
+
+### Project tools in MCP
+
+Use `create_project` or `list_projects` followed by `run_assessment`. Poll `get_findings` using the project ID and run ID. The returned Studio path opens the same report on a second screen. Use `list_assessments` and `compare_snapshots` to review changes. Use `list_versions` and `run_frozen` with a frozen revision, snapshot ID and zero-based file index from the findings. These tools require the API on the MCP host and work without live browser pairing. Pair a tab for interactive decision previews.
+
+### Connections
+
+[Settings](http://127.0.0.1:5173/?settings) lists API-configured targets and tests metadata access. Set `FHIR_SERVER_URL` for the default target. For Aidbox, configure `AIDBOX_FHIR_URL` ending in /fhir and either `AIDBOX_TOKEN` or `AIDBOX_CLIENT_ID` with `AIDBOX_CLIENT_SECRET` on the API host. Restart the API after changes. Select a target in the FHIR Server block. Remote validation sends the resource after confirmation. Aidbox creation is disabled unless `AIDBOX_ALLOW_WRITE=true`. Do not expose this unauthenticated API to untrusted clients.
+
 
 ## Assess a folder
 

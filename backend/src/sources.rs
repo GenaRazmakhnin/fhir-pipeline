@@ -23,14 +23,22 @@ const DEPTH: usize = 8;
 const MAX_SCAN_FILES: usize = 256;
 const MAX_SCAN_BYTES: u64 = 64 * 1024 * 1024;
 
-struct Root {
+pub(crate) struct Root {
+    pub(crate) key: String,
     directory: String,
     dir: Dir,
 }
 
 impl Root {
-    fn open(path: &Path) -> std::io::Result<Self> {
+    pub(crate) fn open(path: &Path) -> std::io::Result<Self> {
         Ok(Self {
+            key: {
+                use sha2::{Digest, Sha256};
+                format!(
+                    "{:x}",
+                    Sha256::digest(path.canonicalize()?.as_os_str().as_encoded_bytes())
+                )
+            },
             dir: Dir::open_ambient_dir(path, ambient_authority())?,
             directory: path
                 .file_name()
@@ -41,7 +49,7 @@ impl Root {
     }
 }
 
-type Source = Option<Arc<Root>>;
+pub(crate) type Source = Option<Arc<Root>>;
 type Error = (StatusCode, Json<Value>);
 
 fn err(status: StatusCode, message: &str) -> Error {
@@ -51,7 +59,7 @@ fn not_found(_: std::io::Error) -> Error {
     err(StatusCode::NOT_FOUND, "Source not found or unreadable")
 }
 
-pub fn router() -> Router {
+pub fn router() -> (Router, Source) {
     let mut args = env::args_os().skip(1);
     let path = if args.any(|arg| arg == "--source-dir") {
         Some(
@@ -70,7 +78,7 @@ pub fn router() -> Router {
             println!("Serving JSON sources from {}", path.display());
             Arc::new(root)
         });
-    routes(root)
+    (routes(root.clone()), root)
 }
 
 fn routes(root: Source) -> Router {
@@ -83,9 +91,9 @@ fn routes(root: Source) -> Router {
 }
 
 #[derive(Serialize)]
-struct FileInfo {
-    path: String,
-    size: u64,
+pub(crate) struct FileInfo {
+    pub path: String,
+    pub size: u64,
 }
 
 fn visible(segment: &str) -> bool {
@@ -104,6 +112,7 @@ fn collect(
     depth: usize,
     budget: &mut usize,
     files: &mut Vec<FileInfo>,
+    extended: bool,
 ) -> Result<(), Error> {
     for entry in dir.entries().map_err(not_found)? {
         *budget = budget.checked_sub(1).ok_or_else(|| {
@@ -128,8 +137,18 @@ fn collect(
                 depth + 1,
                 budget,
                 files,
+                extended,
             )?;
-        } else if kind.is_file() && is_json(&name) {
+        } else if kind.is_file()
+            && (is_json(&name)
+                || (extended
+                    && matches!(
+                        name.rsplit_once('.')
+                            .map(|(_, ext)| ext.to_ascii_lowercase())
+                            .as_deref(),
+                        Some("jsonl" | "ndjson" | "csv" | "tsv")
+                    )))
+        {
             files.push(FileInfo {
                 path,
                 size: entry.metadata().map_err(not_found)?.len(),
@@ -141,7 +160,7 @@ fn collect(
 
 fn file_list(root: &Root) -> Result<Vec<FileInfo>, Error> {
     let mut files = Vec::new();
-    collect(&root.dir, "", 0, &mut 10000, &mut files)?;
+    collect(&root.dir, "", 0, &mut 10000, &mut files, false)?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(files)
 }
@@ -294,6 +313,16 @@ fn read_json(root: &Dir, path: &str) -> Result<(Vec<u8>, Value), Error> {
             "Expected a relative JSON file path",
         ));
     }
+    let mut bytes = read_bytes(root, path)?;
+    // Keep the original numeric literals and whitespace.
+    if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+        bytes.drain(..3);
+    }
+    let parsed = serde_json::from_slice::<Value>(&bytes)
+        .map_err(|_| err(StatusCode::UNPROCESSABLE_ENTITY, "Invalid JSON"))?;
+    Ok((bytes, parsed))
+}
+fn read_bytes(root: &Dir, path: &str) -> Result<Vec<u8>, Error> {
     // Reject symlinks in all components. Capability-relative operations also
     // confine open() to the root if a component changes after this check.
     let mut current = PathBuf::new();
@@ -319,19 +348,47 @@ fn read_json(root: &Dir, path: &str) -> Result<(Vec<u8>, Value), Error> {
             "JSON source exceeds 16 MiB",
         ));
     }
-    // Keep the original numeric literals and whitespace.
-    if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
-        bytes.drain(..3);
-    }
-    let parsed = serde_json::from_slice::<Value>(&bytes).map_err(|e| {
-        err(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            &format!("Invalid JSON: {e}"),
-        )
-    })?;
-    Ok((bytes, parsed))
+    Ok(bytes)
 }
 
+impl Root {
+    pub(crate) fn scan(&self, folder: &str) -> Result<Vec<FileInfo>, Error> {
+        if !folder.is_empty()
+            && (!folder.split('/').all(visible) || folder.split('/').count() > DEPTH)
+        {
+            return Err(err(StatusCode::BAD_REQUEST, "Invalid relative folder"));
+        }
+        let mut dir = self.dir.try_clone().map_err(not_found)?;
+        if !folder.is_empty() {
+            for part in folder.split('/') {
+                if !dir.symlink_metadata(part).map_err(not_found)?.is_dir() {
+                    return Err(err(StatusCode::NOT_FOUND, "Not a directory"));
+                }
+                dir = dir.open_dir(part).map_err(not_found)?;
+            }
+        }
+        let mut files = Vec::new();
+        let prefix = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        collect(
+            &dir,
+            &prefix,
+            folder.split('/').filter(|s| !s.is_empty()).count(),
+            &mut 10000,
+            &mut files,
+            true,
+        )?;
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        Ok(files)
+    }
+    // Only called for a path from scan().
+    pub(crate) fn bytes(&self, file: &FileInfo) -> Result<Vec<u8>, Error> {
+        read_bytes(&self.dir, &file.path)
+    }
+}
 async fn read(
     State(root): State<Source>,
     query: Result<Query<Request>, QueryRejection>,

@@ -84,3 +84,36 @@ test("bad FML and unrecognized input cannot silently produce empty resources", a
   );
   await assert.rejects(transform({}, propose(row)), /No fields/);
 });
+
+test("server replay applies frozen FML, validates and omits the delivery step", async () => {
+  const { replay } = await import("../../scripts/replay.mjs");
+  const { serializeFrozen } = await import("../src/frozen.ts");
+  const { createContract } = await import("../src/contract.ts");
+  const row = load("person");
+  const kinds = [
+    "directory",
+    "summary",
+    "contract",
+    "mask",
+    "transform",
+    "validate",
+    "output",
+    "server",
+  ];
+  const graph = {
+    nodes: kinds.map((kind) => ({ id: kind, data: { kind } })),
+    edges: kinds.slice(1).map((target, i) => ({ source: kinds[i], target })),
+  };
+  const settings = serializeFrozen(graph, {
+    contract: { contract: createContract(row) },
+    transform: { map: propose(row), pass: false },
+  });
+  const result = await replay(graph, settings, row);
+  assert.equal(result.valid, true);
+  assert.equal(result.checked, 1);
+  assert.deepEqual(result.steps, kinds.slice(0, -1));
+  assert.equal(JSON.stringify(result).includes(row.person.family), false);
+  const broken = structuredClone(row);
+  broken.person.dob = "2025-02-29";
+  assert.equal((await replay(graph, settings, broken)).valid, false);
+});

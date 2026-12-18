@@ -38,6 +38,7 @@ export type RecordState = {
   bytes?: Uint8Array;
   ig?: Awaited<ReturnType<typeof inspectIG>>;
   profile?: string;
+  connection?: string;
   output?: unknown;
   report?: Report;
   previous?: Report;
@@ -50,8 +51,8 @@ export function parse(raw: string) {
   if (!raw.trim()) throw new Error("Choose a JSON file or paste JSON first.");
   return JSON.parse(raw.replace(/^\uFEFF/, ""));
 }
-export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
-  const scan = useAssessment();
+export function useRuntime(graph: Pipeline, edit: (id?: string) => void, reader?:Parameters<typeof useAssessment>[0]) {
+  const scan = useAssessment(reader);
   const loop = useIterations((id, entry) => {
     const name = entry.name ?? records[ancestors(id).at(-1)?.id ?? ""]?.name;
     set((old) => ({
@@ -157,6 +158,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   function cleared(r: RecordState): RecordState {
     const { input, name, map, pass, bytes, ig, profile } = r;
     return {
+      connection: r.connection,
       history: r.history,
       policy: r.policy,
       declare: r.declare,
@@ -255,6 +257,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     try {
       const response = await request("destination", {
         confirm: true,
+        connection: prepared.connection ?? "default",
         resource: prepared.output,
       });
       if (token === epoch.current)
@@ -389,7 +392,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
         } = node;
         const started = performance.now();
         const state =
-          override?.id === id ? override.changes : (records[id] ?? {});
+          override?.id === id ? override.changes : records[id] ?? {};
         const change: RecordState = {};
         setBusy(id);
         await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -399,7 +402,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           throw new Error("Connect one IG package per block.");
         if (kind === "input" || kind === "directory") {
           if (draft) {
-            data = await request(
+            data = await scan.get(
               "sources/file?path=" + encodeURIComponent(draft.file),
             );
             original = data;
@@ -424,8 +427,8 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           change.status ??= change.sourceReport?.issues.length
             ? change.sourceReport.issues.length + " input findings"
             : info.counts.length
-              ? info.counts.length + " resource types"
-              : info.paths.length + " paths";
+            ? info.counts.length + " resource types"
+            : info.paths.length + " paths";
         } else if (kind === "contract") {
           mappingPolicy = state.policy;
           const active = activePolicy(state.policy);
@@ -444,7 +447,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           change.contract =
             draft && state.autoContract
               ? createContract(data)
-              : (state.contract ?? createContract(data));
+              : state.contract ?? createContract(data);
           const result = applyContract(data, change.contract);
           change.contractReport = result.report;
           const { violations, warnings, excluded } = result.report;
@@ -452,10 +455,10 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           change.status = violations
             ? violations + " violations"
             : warnings
-              ? warnings + " warnings"
-              : excluded
-                ? excluded + " excluded"
-                : "Contract met";
+            ? warnings + " warnings"
+            : excluded
+            ? excluded + " excluded"
+            : "Contract met";
           data = result.output;
           validation = undefined;
           report = undefined;
@@ -503,7 +506,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           const pass = state.pass ?? inventory(data).fhir;
           change.effective = {
             pass,
-            map: pass ? state.map : (state.map ?? propose(data)),
+            map: pass ? state.map : state.map ?? propose(data),
           };
           if (pass) {
             change.status = "Pass-through";

@@ -70,7 +70,7 @@ export function McpSetup() {
           </span>
           FHIR Pipeline
         </a>
-        <a href="/">
+        <a href="?editor">
           Editor <ArrowRight size={16} />
         </a>
       </header>
@@ -79,11 +79,26 @@ export function McpSetup() {
           <div>
             <small>SETTINGS / INTEGRATIONS</small>
             <h1>Live MCP</h1>
+            <a href="?settings">FHIR connections</a>
           </div>
           <button className="minor" onClick={check}>
             <RefreshCw /> Pipeline API · {state}
           </button>
         </div>
+        <section>
+          <h2>Analyze a folder without pairing</h2>
+          <p>
+            Start the MCP client on the API host. Ask it to create a project for
+            a folder under FHIR_SOURCE_DIR, run an assessment and report the
+            main findings. Open Projects on any connected screen to follow
+            progress.
+          </p>
+          <code>create_project → run_assessment → get_findings</code>
+          <p>
+            Use compare_snapshots to review changes, or list_versions and
+            run_frozen for a saved pipeline.
+          </p>
+        </section>
         <p>
           Connect an external client to one open decision table. The API check
           only tests the backend. Pairing status appears in the selected tab.

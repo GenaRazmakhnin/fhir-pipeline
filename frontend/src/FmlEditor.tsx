@@ -1,3 +1,5 @@
+import { autocompletion } from "@codemirror/autocomplete";
+import { sourcePosition, type Substitution } from "./conditions";
 import { expandFml } from "./conditions.ts";
 import type { Policy } from "./profileTypes";
 import { fhirContext } from "./engine";
@@ -72,6 +74,7 @@ type Props = {
 };
 
 export default function FmlEditor({ value, onChange, ig, policy }: Props) {
+  const context = useRef<{ runtime?: Fhir; policy?: Policy }>({});
   let compiled: string | undefined;
   let expansionError = "";
   try {
@@ -86,6 +89,7 @@ export default function FmlEditor({ value, onChange, ig, policy }: Props) {
   const [issues, setIssues] = useState<Diagnostic[]>([]);
   const [runtime, setRuntime] = useState<Fhir>();
   const [error, setError] = useState("");
+  context.current = { runtime, policy };
   useEffect(() => {
     update.current = onChange;
   }, [onChange]);
@@ -96,6 +100,67 @@ export default function FmlEditor({ value, onChange, ig, policy }: Props) {
       extensions: [
         fml,
         syntaxHighlighting(defaultHighlightStyle),
+        autocompletion({
+          override: [
+            (ctx) => {
+              const { runtime, policy } = context.current;
+              const word = ctx.matchBefore(/\w*/);
+              const from = word?.from ?? ctx.pos;
+              if (
+                !runtime ||
+                (!ctx.explicit && ctx.state.sliceDoc(from - 1, from) !== ".")
+              )
+                return null;
+              const uri = "file:///map.fml";
+              const server = runtime.fmlLanguageServer();
+              try {
+                const original = ctx.state.doc.toString();
+                const text = expandFml(original, policy);
+                const prefix = expandFml(original.slice(0, from), policy).split(
+                  "\n"
+                );
+                server.handle({
+                  jsonrpc: "2.0",
+                  id: 1,
+                  method: "initialize",
+                  params: { capabilities: {} },
+                });
+                server.handle({
+                  jsonrpc: "2.0",
+                  method: "textDocument/didOpen",
+                  params: {
+                    textDocument: { uri, version: 1, languageId: "fml", text },
+                  },
+                });
+                const [reply] = server.handle({
+                  jsonrpc: "2.0",
+                  id: 2,
+                  method: "textDocument/completion",
+                  params: {
+                    textDocument: { uri },
+                    position: {
+                      line: prefix.length - 1,
+                      character: prefix.at(-1)!.length,
+                    },
+                  },
+                });
+                return {
+                  from,
+                  options: (reply?.result?.items ?? []).map(
+                    (c: { label: string; detail?: string }) => ({
+                      label: c.label,
+                      detail: c.detail,
+                    })
+                  ),
+                };
+              } catch {
+                return null;
+              } finally {
+                server.free();
+              }
+            },
+          ],
+        }),
         lineNumbers(),
         lintGutter(),
         bracketMatching(),
@@ -164,18 +229,19 @@ export default function FmlEditor({ value, onChange, ig, policy }: Props) {
       try {
         if (view.state.doc.toString() !== text) return;
         if (compiled === undefined) return;
-        const expanded = compiled.replace(/\r\n?/g, "\n");
-        const found = check(runtime, expanded).map((d) =>
-          expanded === text
-            ? d
-            : { ...d, from: 0, to: 0, message: "Expanded FML · " + d.message }
-        );
+        const changes: Substitution[] = [];
+        const expanded = expandFml(text, policy, changes);
+        const found = check(runtime, expanded).map((d) => ({
+          ...d,
+          from: sourcePosition(changes, d.from),
+          to: sourcePosition(changes, d.to, true),
+        }));
         view.dispatch(setDiagnostics(view.state, found));
         setIssues(found);
         setStatus(
           found.length
             ? found.length + " issue" + (found.length === 1 ? "" : "s")
-            : "FML check passed"
+            : "FML verified · Ctrl+Space"
         );
       } catch (e) {
         setStatus(String(e));

@@ -2,7 +2,7 @@ import { localReader } from "./localSources";
 import { useRef, useEffect, useState } from "react";
 import { assess, type Assessment, type FileReport } from "./assessment";
 import { request } from "./inventory";
-export function useAssessment() {
+export function useAssessment(reader?: ReturnType<typeof localReader>) {
   const [state, set] = useState<{
     id: string;
     running: boolean;
@@ -17,7 +17,7 @@ export function useAssessment() {
     name: string;
     get: ReturnType<typeof localReader>;
   }>();
-  const get = local?.get ?? request;
+  const get = local?.get ?? reader ?? request;
   function choose(files: File[]) {
     reset();
     setLocal(
@@ -26,7 +26,7 @@ export function useAssessment() {
             name: files[0].webkitRelativePath.split("/")[0] || "Local folder",
             get: localReader(files),
           }
-        : undefined,
+        : undefined
     );
   }
   const controller = useRef<AbortController | null>(null);
@@ -54,7 +54,7 @@ export function useAssessment() {
           if (!c.signal.aborted)
             set({ id, running: true, done, total, file, files: [...files] });
         },
-        c.signal,
+        c.signal
       );
       if (!c.signal.aborted)
         set({
@@ -74,9 +74,21 @@ export function useAssessment() {
               ...old,
               running: false,
               error: e instanceof Error ? e.message : "Analysis failed",
-            },
+            }
         );
     }
   }
-  return { state, start, reset, get, choose, folder: local?.name };
+  function loadReport(id: string, report: Assessment) {
+    controller.current?.abort();
+    set({
+      id,
+      report,
+      running: false,
+      done: report.files.length,
+      total: report.files.length,
+      file: "",
+      files: report.files,
+    });
+  }
+  return { state, start, reset, get, choose, loadReport, folder: local?.name };
 }
