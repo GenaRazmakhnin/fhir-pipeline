@@ -1,3 +1,5 @@
+import { Comparison } from "./Diagnostics";
+import type { Exchange } from "./audit";
 import { CoverageButton } from "./Heatmap";
 import { inventory } from "./inventory";
 import { useEffect, useState, useRef } from "react";
@@ -17,11 +19,12 @@ function RepairTrace({ rt }: { rt: Runtime }) {
   const s = rt.loop.session!;
   const { attempts, steps, job, running } = s;
   const latest = attempts.at(-1);
-  const first = job.code.trim() ? attempts[0] : undefined;
+  const first = job.code.trim() || job.passthrough ? attempts[0] : undefined;
   const issue = first?.report?.issues.find((d) => d.severity === "error");
   const event = steps.at(-1);
   const calls = steps.filter((t) => t.agent).length;
-  const hasDraft = attempts.length > (job.code.trim() ? 1 : 0);
+  const hasDraft =
+    attempts.length > (job.code.trim() || job.passthrough ? 1 : 0);
   const previous = attempts.at(-2)?.code ?? job.code;
   const lines = (text: string) =>
     text
@@ -61,6 +64,9 @@ function RepairTrace({ rt }: { rt: Runtime }) {
         ? "ok"
         : "";
   const waiting = running && event?.agent;
+  const needed = s.calls
+    .at(-1)
+    ?.decisions.find((d) => d.action === "needs_input" || d.needed);
   return (
     <div className="repair-trace" aria-live="polite">
       <div className="trace-head">
@@ -69,13 +75,16 @@ function RepairTrace({ rt }: { rt: Runtime }) {
           {running
             ? event?.title
             : event?.failed
-              ? "Review stopped"
+              ? event.title
               : "Review draft"}
         </small>
       </div>
       <div className="trace-chain">
         <div className={state(first)}>
-          Original<strong>{job.code.trim() ? status(first) : "No map"}</strong>
+          Original
+          <strong>
+            {job.code.trim() || job.passthrough ? status(first) : "No map"}
+          </strong>
         </div>
         {calls > 0 && (
           <>
@@ -86,7 +95,9 @@ function RepairTrace({ rt }: { rt: Runtime }) {
                 {waiting
                   ? "Editing FML…"
                   : event?.failed && !hasDraft
-                    ? "Stopped"
+                    ? needed
+                      ? "Needs input"
+                      : "Stopped"
                     : hasDraft
                       ? "FML received"
                       : "No edit"}
@@ -103,7 +114,11 @@ function RepairTrace({ rt }: { rt: Runtime }) {
           </>
         )}
       </div>
-      {hasDraft && (removed || added) ? (
+      {needed ? (
+        <div className="trace-note">
+          {needed.target} · {needed.needed}
+        </div>
+      ) : hasDraft && (removed || added) ? (
         <div className="trace-code">
           {removed && <code>− {removed}</code>}
           {added && <code>+ {added}</code>}
@@ -208,6 +223,136 @@ function Changes({ before, after }: { before: string; after: string }) {
   );
 }
 
+function Decisions({ call }: { call: Exchange }) {
+  return (
+    <div className="audit-entry">
+      <b>Codex · field decisions</b>
+      {call.decisions.map((d, i) => (
+        <div className={"decision " + d.action} key={i}>
+          <b>
+            {d.action === "needs_input"
+              ? "Needs input"
+              : d.action === "keep"
+                ? "Keep"
+                : "Proposed change"}
+          </b>
+          <code>
+            {d.source || "Unknown source"} → {d.target}
+          </code>
+          <div>{d.reason}</div>
+          {d.needed && <strong>Needed · {d.needed}</strong>}
+        </div>
+      ))}
+      <details>
+        <summary>Exact prompt and response</summary>
+        <pre>{call.prompt}</pre>
+        <pre>{call.response}</pre>
+      </details>
+    </div>
+  );
+}
+
+export function History({ rt, id }: { rt: Runtime; id: string }) {
+  const target = [id, ...rt.ancestors(id).map((n) => n.id)].find(
+    (key) => rt.records[key]?.history?.length,
+  );
+  if (!target) return null;
+  const record = rt.records[target];
+  return (
+    <div>
+      <h3>Mapping history · this tab</h3>
+      {record.history!.map((entry, k) => {
+        const chosen = entry.versions[entry.selected];
+        const needsInput = entry.calls.some((c) =>
+          c.decisions.some((d) => d.action === "needs_input" || d.needed),
+        );
+        const active =
+          record.history?.findIndex((h) => h.selected >= 0) === k &&
+          chosen &&
+          record.map === chosen.code &&
+          !record.pass;
+        return (
+          <details
+            key={entry.time}
+            className="audit-entry"
+            open={k === 0 || undefined}
+          >
+            <summary>
+              {entry.name} · {new Date(entry.time).toLocaleTimeString()} ·{" "}
+              {active
+                ? "Applied"
+                : chosen
+                  ? "Previously applied"
+                  : needsInput
+                    ? "Needs input"
+                    : "Not applied"}
+            </summary>
+            <small>
+              {entry.goal || "No extra goal"} · {entry.calls.length} Codex{" "}
+              {entry.calls.length === 1 ? "call" : "calls"}
+            </small>
+            {entry.calls.map((call, i) => {
+              const v =
+                call.version === undefined
+                  ? undefined
+                  : entry.versions[call.version];
+              const previous = call.version
+                ? entry.versions[call.version - 1]
+                : undefined;
+              return (
+                <details
+                  key={i}
+                  open={
+                    call.version === entry.selected || needsInput || undefined
+                  }
+                >
+                  <summary>
+                    Attempt {i + 1} ·{" "}
+                    {call.version === entry.selected
+                      ? "Accepted"
+                      : "Not selected"}
+                  </summary>
+                  <Decisions call={call} />
+                  {v && (
+                    <>
+                      <details>
+                        <summary>Full FML diff</summary>
+                        <Changes before={previous?.code ?? ""} after={v.code} />
+                      </details>
+                      {v.report && previous?.report && (
+                        <Comparison
+                          before={previous.report}
+                          after={v.report}
+                          label="Attempt comparison"
+                        />
+                      )}
+                      <small>
+                        {v.failure ??
+                          (v.report?.valid
+                            ? "Validation passed"
+                            : "Validation failed")}
+                        {v.kept != null
+                          ? " · " + v.kept.toFixed(2) + "% retained"
+                          : ""}
+                      </small>
+                    </>
+                  )}
+                </details>
+              );
+            })}
+            {entry.selected > 1 && (
+              <details>
+                <summary>Original → accepted FML</summary>
+                <Changes before={entry.versions[0].code} after={chosen.code} />
+              </details>
+            )}
+          </details>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
   const { loop } = rt;
   const session = loop.session?.job.id === job.id ? loop.session : undefined;
@@ -232,7 +377,11 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
           onClick={() => loop.prepare(job)}
         >
           <Sparkles />
-          Improve FML with Codex
+          {job.passthrough
+            ? "Review & repair with Codex"
+            : job.code
+              ? "Improve FML with Codex"
+              : "Draft FML with Codex"}
         </button>
         {demo && (
           <button
@@ -252,7 +401,7 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
     );
   const { selected, attempts, steps, running } = session;
   const a = attempts[selected];
-  const baseline = !!session.job.code.trim();
+  const baseline = !!session.job.code.trim() || session.job.passthrough;
   return (
     <div className="loop">
       <div className="line">
@@ -287,8 +436,9 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
             </pre>
           </details>
           <p>
-            Sends the FML draft, field paths, mapping goal and diagnostic hints.
-            Check code and keys for sensitive data. Up to 3 calls.
+            Sends field paths, FML, goal and up to 12 grouped diagnostics added
+            after each local check. Check code and keys for sensitive data. Up
+            to 3 calls.
           </p>
           <button className="primary" onClick={() => loop.start(goal)}>
             <Sparkles />
@@ -325,6 +475,18 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
               </button>
             ))}
           </div>
+          {session.calls.map((call, i) =>
+            call.version === undefined || call.version === selected ? (
+              <Decisions key={i} call={call} />
+            ) : null,
+          )}
+          {a?.report && selected > 0 && attempts[selected - 1]?.report && (
+            <Comparison
+              before={attempts[selected - 1].report!}
+              after={a.report}
+              label="WASM · before → draft"
+            />
+          )}
           {!!a && (
             <>
               <div className="line versions">
@@ -392,15 +554,11 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
                 </div>
               )}
               {!running &&
+                !rt.busy &&
                 a.report?.valid &&
                 (a.kept ?? 100) >= 100 &&
                 a.code !== session.job.code && (
-                  <button
-                    className="primary"
-                    onClick={() =>
-                      rt.patch(job.id, { map: a.code, pass: false })
-                    }
-                  >
+                  <button className="primary" onClick={rt.accept}>
                     <ArrowUpRight />
                     Use this draft
                   </button>

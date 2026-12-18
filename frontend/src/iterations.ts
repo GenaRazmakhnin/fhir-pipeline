@@ -1,3 +1,4 @@
+import { grouped, proposal, type Exchange, type Audit } from "./audit";
 import { retention } from "./conformance";
 import { useRef, useState } from "react";
 import { transform, validate } from "./engine";
@@ -9,6 +10,7 @@ export type Job = {
   source: string;
   validation?: string;
   input: unknown;
+  passthrough?: boolean;
   code: string;
   profile?: string;
   mappingIG?: Uint8Array;
@@ -33,6 +35,7 @@ type Session = {
   job: Job;
   steps: Step[];
   attempts: Attempt[];
+  calls: Exchange[];
   running: boolean;
   selected: number;
   goal: string;
@@ -47,6 +50,7 @@ export function payload(
   const info = inventory(job.input);
   return {
     mapping: true,
+    explain: true,
     goal,
     draft: code,
     profile: job.profile || "FHIR R4",
@@ -58,7 +62,7 @@ export function payload(
   };
 }
 
-export function useIterations() {
+export function useIterations(archive: (id: string, entry: Audit) => void) {
   const [session, update] = useState<Session>();
   const token = useRef(0);
   function cancel(clear = false) {
@@ -71,6 +75,7 @@ export function useIterations() {
       job,
       steps: [],
       attempts: [],
+      calls: [],
       running: false,
       selected: 0,
       goal: "",
@@ -81,6 +86,7 @@ export function useIterations() {
     const { job } = session;
     const run = ++token.current;
     let index = 0;
+    const calls: Exchange[] = [];
     const attempts: Attempt[] = [],
       steps: Step[] = [];
     let code = job.code;
@@ -91,6 +97,7 @@ export function useIterations() {
         update({
           job,
           goal,
+          calls: calls.map((c) => ({ ...c })),
           attempts: attempts.map((a) => ({ ...a })),
           steps: [...steps],
           selected: index,
@@ -115,27 +122,31 @@ export function useIterations() {
       attempts.push(attempt);
       index = attempts.length - 1;
       issues = [];
-      await step(
-        job.id,
-        "Check & execute FML",
-        code.split("\n").length + " lines · local WASM",
-      );
-      try {
-        attempt.output = await transform(job.input, code, job.mappingIG);
-      } catch (e) {
-        attempt.failure = e instanceof Error ? e.message : String(e);
-        // Runtime warnings may include actual data. Only return diagnostic categories
-        // and known element names to the model.
-        const typo = attempt.failure.match(
-          /has no element .([A-Za-z][A-Za-z0-9_]*)./,
+      if (job.passthrough && !code) {
+        attempt.output = job.input;
+      } else {
+        await step(
+          job.id,
+          "Check & execute FML",
+          code.split("\n").length + " lines · local WASM",
         );
-        issues = [
-          typo
-            ? "Unknown FHIR element " + typo[1]
-            : "FML failed to compile or execute. Simplify the rules and verify source paths and types.",
-        ];
-        await step(job.id, "Mapping failed", attempt.failure, true);
-        return;
+        try {
+          attempt.output = await transform(job.input, code, job.mappingIG);
+        } catch (e) {
+          attempt.failure = e instanceof Error ? e.message : String(e);
+          // Runtime warnings may include actual data. Only return diagnostic categories
+          // and known element names to the model.
+          const typo = attempt.failure.match(
+            /has no element .([A-Za-z][A-Za-z0-9_]*)./,
+          );
+          issues = [
+            typo
+              ? "Unknown FHIR element " + typo[1]
+              : "FML failed to compile or execute. Simplify the rules and verify source paths and types.",
+          ];
+          await step(job.id, "Mapping failed", attempt.failure, true);
+          return;
+        }
       }
       await step(
         job.validation || job.id,
@@ -148,7 +159,18 @@ export function useIterations() {
         job.profile || undefined,
       );
       const { checked, valid, issues: diagnostics } = attempt.report;
-      issues = diagnostics.map((d) => d.path.slice(0, 150) + " " + d.hint);
+      issues = grouped(attempt.report).map(
+        (d) =>
+          d.severity +
+          " " +
+          d.path.slice(0, 150) +
+          " × " +
+          d.count +
+          " " +
+          d.message +
+          " · " +
+          d.hint,
+      );
       if (index && attempts[0].output !== undefined) {
         attempt.kept = retention(attempts[0].output, attempt.output);
         if (attempt.kept != null && attempt.kept < 100) {
@@ -180,7 +202,7 @@ export function useIterations() {
         "Inspect source",
         inventory(job.input).paths.length + " field paths",
       );
-      if (code.trim()) await evaluate();
+      if (code.trim() || job.passthrough) await evaluate();
       for (let n = 1; n <= 3; n++) {
         await step(
           job.id,
@@ -198,19 +220,40 @@ export function useIterations() {
           payload(job, goal, code, issues),
         );
         if (!current()) return;
-        const candidate = String(result.summary)
-          .replace(/^\x60\x60\x60\w*\s*|\s*\x60\x60\x60$/g, "")
-          .trim();
-        if (!candidate.startsWith("map ") && !candidate.startsWith("///"))
-          throw new Error(candidate);
-        if (candidate === code.trim()) {
+        const call: Exchange = {
+          prompt: result.prompt,
+          response: result.summary,
+          decisions: [],
+        };
+        calls.push(call);
+        let parsed;
+        try {
+          parsed = proposal(call.response);
+        } catch {
+          throw Error(
+            "Incomplete or unreadable Codex explanation. No change applied. Review the response.",
+          );
+        }
+        call.decisions = parsed.decisions;
+        if (parsed.blocked) {
           await step(
             job.id,
-            "No changes proposed",
-            "The agent returned the same FML. Review the mapping goal.",
+            "Needs input",
+            parsed.decisions.find((d) => d.needed)?.needed,
+            true,
           );
           return;
         }
+        const candidate = parsed.code;
+        if (!candidate || candidate === code.trim()) {
+          await step(
+            job.id,
+            "No changes proposed",
+            "No new FML returned. Review the field decisions.",
+          );
+          return;
+        }
+        call.version = attempts.length;
         code = candidate;
         await evaluate();
         if (
@@ -230,6 +273,19 @@ export function useIterations() {
         });
     } finally {
       publish(false);
+      if (current() && calls.length)
+        archive(job.id, {
+          time: new Date().toISOString(),
+          goal,
+          calls,
+          selected: -1,
+          versions: attempts.map(({ code, report, kept, failure }) => ({
+            code,
+            report,
+            kept,
+            failure,
+          })),
+        });
     }
   }
   return {

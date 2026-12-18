@@ -1,3 +1,4 @@
+import type { Audit } from "./audit";
 import {
   applyContract,
   createContract,
@@ -13,6 +14,8 @@ import { propose, transform, validate, inspectIG } from "./engine";
 
 export type Report = Awaited<ReturnType<typeof validate>>;
 export type RecordState = {
+  history?: Audit[];
+  sourceReport?: Report;
   contract?: ContractConfig;
   contractReport?: ContractReport;
   mask?: MaskConfig;
@@ -39,7 +42,16 @@ export function parse(raw: string) {
   return JSON.parse(raw.replace(/^\uFEFF/, ""));
 }
 export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
-  const loop = useIterations();
+  const loop = useIterations((id, entry) => {
+    const name = records[ancestors(id).at(-1)?.id ?? ""]?.name;
+    set((old) => ({
+      ...old,
+      [id]: {
+        ...old[id],
+        history: [{ ...entry, name }, ...(old[id]?.history ?? [])],
+      },
+    }));
+  });
   const [records, set] = useState<Records>({});
   const [busy, setBusy] = useState("");
   const [frozen, lock] = useState(false);
@@ -139,6 +151,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   function cleared(r: RecordState): RecordState {
     const { input, name, map, pass, bytes, ig, profile } = r;
     return {
+      history: r.history,
       contract: r.contract,
       mask: r.mask,
       input,
@@ -261,7 +274,29 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
       if (token === epoch.current) setBusy("");
     }
   }
-  async function run(end: Block) {
+  function accept() {
+    const s = loop.session;
+    if (!s || s.running || lockedRef.current) return;
+    const a = s.attempts[s.selected];
+    if (
+      !a?.report?.valid ||
+      (a.kept ?? 100) < 100 ||
+      !s.calls.some((c) => c.version === s.selected)
+    )
+      return;
+    const { id } = s.job;
+    const history = records[id]?.history?.map((entry, i) =>
+      i === 0 ? { ...entry, selected: s.selected } : entry,
+    );
+    const changes = { map: a.code, pass: false, history };
+    patch(id, changes);
+    const validation = nodes.find((n) => n.id === s.job.validation);
+    if (validation) void run(validation, { id, changes });
+  }
+  async function run(
+    end: Block,
+    override?: { id: string; changes: RecordState },
+  ) {
     if (loop.session?.running) return;
     const token = ++epoch.current;
     log([]);
@@ -312,7 +347,8 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           data: { kind },
         } = node;
         const started = performance.now();
-        const state = records[id] ?? {};
+        const state =
+          override?.id === id ? override.changes : (records[id] ?? {});
         const change: RecordState = {};
         setBusy(id);
         await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -327,9 +363,18 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           change.status = state.name || "JSON loaded";
         } else if (kind === "summary") {
           const info = inventory(data);
-          change.status = info.counts.length
-            ? info.counts.length + " resource types"
-            : info.paths.length + " paths";
+          if (info.fhir) {
+            try {
+              change.sourceReport = await validate(data);
+            } catch {
+              change.status = "R4 check unavailable";
+            }
+          }
+          change.status ??= change.sourceReport?.issues.length
+            ? change.sourceReport.issues.length + " input findings"
+            : info.counts.length
+              ? info.counts.length + " resource types"
+              : info.paths.length + " paths";
         } else if (kind === "contract") {
           // A locked contract stays fixed across source changes, including in Frozen mode.
           change.contract = state.contract ?? createContract(data);
@@ -449,6 +494,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
   return {
     loop,
     ancestors,
+    accept,
     events,
     frozen,
     freeze,

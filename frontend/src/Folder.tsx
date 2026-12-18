@@ -1,3 +1,4 @@
+import { DirectoryChecks } from "./Diagnostics";
 import type { Group } from "./completeness";
 import { CoverageButton } from "./Heatmap";
 import { useEffect, useState } from "react";
@@ -56,6 +57,17 @@ export function Folder({
     };
   }, [revision]);
   if (!summary) return <p>{error || "Inspecting directory…"}</p>;
+  async function choose(path: string) {
+    try {
+      const input = await request(
+        "sources/file?path=" + encodeURIComponent(path),
+      );
+      rt.patch(source, { input, name: path, status: path });
+      warn("");
+    } catch (e) {
+      warn(String(e));
+    }
+  }
   const totals = new Map<string, number>();
   let entries = 0,
     plain = 0;
@@ -121,6 +133,7 @@ export function Folder({
           <strong>{entries}</strong>Entries
         </div>
       </div>
+      <DirectoryChecks files={summary.files} choose={choose} />
       {Array.from(totals, ([k, n]) => (
         <div key={k} className="line">
           {k}
@@ -191,20 +204,7 @@ export function Folder({
               {!!Object.keys(f.resourceTypes).length && (
                 <CoverageButton file={f.path} label="View file completeness" />
               )}
-              <button
-                className="minor"
-                onClick={async () => {
-                  try {
-                    const input = await request(
-                      "sources/file?path=" + encodeURIComponent(f.path),
-                    );
-                    rt.patch(source, { input, name: f.path, status: f.path });
-                    warn("");
-                  } catch (e) {
-                    warn(String(e));
-                  }
-                }}
-              >
+              <button className="minor" onClick={() => choose(f.path)}>
                 Select file
               </button>
               <pre>

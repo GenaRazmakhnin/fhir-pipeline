@@ -1,0 +1,68 @@
+.checklist,
+.audit-entry {
+  font-size: 13px;
+  line-height: 1.5;
+  border: 1px solid #e0e2ed;
+  border-radius: 12px;
+  background: white;
+  padding: 13px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.checklist summary,
+.audit-entry summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+.checklist summary span,
+.finding > span {
+  float: right;
+  color: #626b81;
+  font-weight: 600;
+}
+.checklist .flag {
+  color: #b83149;
+}
+.checklist .resolved {
+  color: #087757;
+}
+.finding {
+  border-top: 1px solid #e7e9f2;
+  padding: 9px 0;
+  margin: 4px 0;
+}
+.finding small,
+.audit-entry small {
+  font-size: 12px;
+  display: block;
+  color: #626b81;
+}
+.audit-entry code {
+  font-size: 12px;
+  color: #5745b6;
+}
+.audit-entry pre {
+  white-space: pre-wrap;
+  max-height: 280px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.audit-entry .decision {
+  border-left: 3px solid #9583ee;
+  padding: 3px 10px;
+  margin: 12px 0;
+}
+.audit-entry .decision.needs_input {
+  border-color: #ee9f39;
+  background: #fffaee;
+}
+.audit-entry .decision b {
+  display: block;
+  margin-bottom: 4px;
+}
+.repair-trace .trace-note {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}

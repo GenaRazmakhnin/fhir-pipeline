@@ -1,9 +1,10 @@
+import { Comparison } from "./Diagnostics";
 import ContractEditor from "./ContractEditor";
 import MaskEditor from "./MaskEditor";
 import ConformanceReport from "./ConformanceReport";
 import { CoverageButton } from "./Heatmap";
 import { Folder } from "./Folder";
-import { Loop } from "./Loop";
+import { Loop, History } from "./Loop";
 import FmlEditor from "./FmlEditor";
 import { useEffect, useState, useMemo, useRef } from "react";
 import {
@@ -482,6 +483,14 @@ export function Inspector(
   const validation =
     next?.data.kind === "validate" ? rt.records[next.id] : undefined;
   const last = validation?.report ?? validation?.previous;
+  const sourceReport = rt
+    .ancestors(id)
+    .map((n) => rt.records[n.id]?.sourceReport)
+    .find(Boolean);
+  const comparison =
+    kind === "output" && parent ? rt.records[parent.id]?.report : r.report;
+  const trace = ["validate", "output", "transform"].includes(kind) &&
+    !rt.loop.session && <History rt={rt} id={id} />;
   const actions = {
     input: "Load input",
     directory: "Load input",
@@ -577,6 +586,12 @@ export function Inspector(
                 ))}
               </>
             )}
+          </>
+        )}
+        {kind === "summary" && r.sourceReport && (
+          <>
+            <h3>Selected input · R4</h3>
+            <Findings report={r.sourceReport} />
           </>
         )}
         {kind === "summary" && parent?.data.kind === "directory" && (
@@ -683,25 +698,24 @@ export function Inspector(
                     ? "Automatic draft. Review before sending."
                     : "Custom mapping"}
                 </p>
-                {input !== undefined && (
-                  <Loop
-                    rt={rt}
-                    job={{
-                      id,
-                      source: parent?.id || id,
-                      input,
-                      code: r.map ?? propose(input),
-                      mappingIG: pkg?.bytes,
-                      validation:
-                        next?.data.kind === "validate" ? next.id : undefined,
-                      validationIG: next
-                        ? rt.context(next.id)?.bytes
-                        : undefined,
-                      profile: validation?.profile,
-                    }}
-                  />
-                )}
               </>
+            )}
+            {input !== undefined && (
+              <Loop
+                rt={rt}
+                job={{
+                  id,
+                  source: parent?.id || id,
+                  input,
+                  code: pass ? "" : (r.map ?? propose(input)),
+                  passthrough: pass,
+                  mappingIG: pkg?.bytes,
+                  validation:
+                    next?.data.kind === "validate" ? next.id : undefined,
+                  validationIG: next ? rt.context(next.id)?.bytes : undefined,
+                  profile: validation?.profile,
+                }}
+              />
             )}
             {input !== undefined && (
               <details>
@@ -785,6 +799,14 @@ export function Inspector(
           ) : (
             <p>Run the pipeline to preview the output.</p>
           ))}
+        {comparison && sourceReport && (
+          <Comparison
+            before={sourceReport}
+            after={comparison}
+            label="Source R4 → validated output"
+          />
+        )}
+        {trace}
         {kind === "server" && <Server {...props} />}
       </div>
       {kind !== "ig" && (

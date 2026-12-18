@@ -38,6 +38,16 @@ Choose **Auto-build**, select `person.json`, optionally load an R4 package and p
 
 With the API running with `FHIR_AGENT=codex`, auto-build from the synthetic `person.json`. Open **FML Transform → Try broken FML**. This prepares a separate copy with the family name bound to birthDate. Review the outgoing metadata and click **Start iterations** to send the draft and diagnostic hints to Codex. The local validator should catch the invalid date. Inspect the proposed diff for a change to `p.dob`, verify the new validation result and check for unrelated edits before using the draft. The model response can vary. The on-canvas trace uses the free space in the starter layout. The bottom timeline is available in custom layouts.
 
+### Review source errors and mapping decisions
+
+Opening **Analyze source** scans directory files identified as containing FHIR. The browser loads them one at a time into memory and runs base R4 validation. Expand a file for grouped findings, counts and next steps. Plain JSON requires mapping first. The source check is separate from the selected target profile.
+
+Open **FML Transform**. **Review & repair with Codex** evaluates FHIR pass-through as the baseline. For JSON, start from a suggested rule or an empty map. **Start iterations** sends the goal, draft, field paths, counts, profile URL and up to 12 grouped diagnostics per call. Review keys and FML literals before sharing them. The demo uses synthetic data only.
+
+- Codex proposes source and target paths, changes, reasons and missing information. A request for more input stops that proposal. Try `invalid-patient.json` without a known date format. Review the complete diff for incidental edits. Explanations are model claims and may be incomplete.
+- WASM executes each draft and validates the result. Issue deltas compare counts by normalized path, severity and message. A disappearing diagnostic alone does not prove a correct repair.
+- **Use this draft** updates the graph's mapping and reruns the connected validation path. It never edits source files or sends resources. Open **Mapping history** on the transform, validation or output to inspect completed calls, including unresolved ones, the prompt, response, explanations and FML changes. History is held in page memory and cleared on reload, graph replacement or block removal. Cancelled and failed network requests are not logged.
+
 ## Manual workflow
 
 1. Click **Directory** and **Analyze source**. Inspect the whole folder or select a synthetic file. Directory summaries and completeness reports are computed on the server. File selection for mapping loads the actual document into browser memory.
