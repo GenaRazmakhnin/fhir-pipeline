@@ -1,3 +1,4 @@
+import { liveTools } from "./live-tools.mjs";
 import { reviewKey } from "../frontend/src/reviewKey.ts";
 import { profileTools, manifest, resolvePolicy } from "./profile-tools.mjs";
 import { validateOutput } from "../frontend/src/profilePolicy.ts";
@@ -270,6 +271,7 @@ export async function createServer({ get = api, directory = store } = {}) {
     },
     false,
   );
+  liveTools(tool);
   return server;
 }
 if (import.meta.main)

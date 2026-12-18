@@ -1,3 +1,4 @@
+import { expandFml } from "./conditions.ts";
 import type { Policy } from "./profileTypes.ts";
 import { derivedDefinition } from "./exportDerived.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -136,6 +137,7 @@ export async function transform(
   ig?: Uint8Array,
   policy?: Policy,
 ): Promise<unknown> {
+  map = expandFml(map, policy);
   return withContext(
     ig,
     async (ctx) => {

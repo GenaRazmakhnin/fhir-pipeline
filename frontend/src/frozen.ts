@@ -1,3 +1,4 @@
+import { resolveConditions } from "./conditions.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { z } from "zod";
@@ -37,6 +38,9 @@ const config = z.object({
   policy: z
     .object({
       packages: z.array(checksum),
+      conditions: z
+        .array(z.object({ name: text, expression: text }))
+        .optional(),
       mode: z.enum(["first", "unique", "collect"]),
       strict: z.boolean(),
       rules: z.array(
@@ -44,6 +48,7 @@ const config = z.object({
           id: text,
           type: text,
           expression: text,
+          condition: text.optional(),
           profile: text,
           group: z.enum(["common", "specific", "fallback"]),
           enabled: z.boolean(),
@@ -105,7 +110,7 @@ export function serializeFrozen(
           declare,
           archive: bytes && pin(bytes),
           policy: policy && {
-            ...policy,
+            ...resolveConditions(policy),
             packages: policy.packages.map((p) => pin(p.bytes)),
           },
         },
@@ -150,14 +155,16 @@ export async function readFrozen(graph: Pipeline, json: string) {
       ...rest,
       bytes,
       ig: bytes ? await inspectIG(bytes) : undefined,
-      policy: policy && {
-        ...policy,
-        packages: policy.packages.map((hash) => {
-          const pkg = packages.get(hash);
-          if (!pkg) throw Error("Missing policy archive.");
-          return pkg;
+      policy:
+        policy &&
+        resolveConditions({
+          ...policy,
+          packages: policy.packages.map((hash) => {
+            const pkg = packages.get(hash);
+            if (!pkg) throw Error("Missing policy archive.");
+            return pkg;
+          }),
         }),
-      },
     };
   }
   return settings;

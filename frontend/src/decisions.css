@@ -1,0 +1,120 @@
+.pe-expression {
+  margin: 12px 0;
+}
+.pe-expression textarea {
+  font: 13px/1.6 ui-monospace, monospace;
+  color: #302979;
+  padding: 10px;
+  background: #f7f8fd;
+  border: 1px solid #dddff0;
+  border-radius: 8px;
+  resize: vertical;
+  max-width: 100%;
+  min-width: 0;
+}
+.pe-decision-grid {
+  display: grid;
+  grid-template-columns: 24px minmax(145px, 1fr) minmax(144px, 1.1fr) repeat(
+      3,
+      minmax(60px, 0.37fr)
+    ) 145px;
+  gap: 9px;
+  align-items: center;
+  padding: 10px 14px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.pe-decision-grid > span {
+  text-align: center;
+}
+.pe-decision-grid > button {
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  justify-items: start;
+  justify-content: stretch;
+  min-width: 0;
+  padding: 4px;
+}
+.pe-decision-grid > button > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.pe-decision-grid > button > code {
+  color: #4939b0;
+}
+.pe-decision-grid > div {
+  display: flex;
+  justify-content: end;
+}
+.pe-decision-grid > div button {
+  padding: 7px;
+}
+.pe-decision-head {
+  font-weight: 600;
+  color: #686d85;
+  font-size: 12px;
+}
+.pe-decision-grid .pe-count {
+  font-weight: 650;
+  border-radius: 7px;
+  padding: 7px;
+  background: #f1f4fc;
+  color: #404e71;
+}
+.pe-decision-grid .pe-positive {
+  color: #12634d;
+  background: #e2f6ee;
+}
+.pe-decision-grid .pe-negative {
+  color: #a03637;
+  background: #fff0ee;
+}
+.pe-decision-grid .pe-skip {
+  color: #91530f;
+  background: #fff3de;
+}
+.pe-live {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  font-weight: 500;
+  color: #57607c;
+}
+.pe-live strong {
+  color: #4c39ae;
+}
+.pe-rule:has(.pe-rule-body) {
+  border-color: #aaa0ed;
+}
+@media (max-width: 855px) {
+  .pe-decision-head {
+    display: none;
+  }
+  .pe-rule > .pe-decision-grid {
+    grid-template-columns: 24px 1fr 1fr 1fr;
+    gap: 4px;
+    padding: 8px;
+  }
+  .pe-decision-grid > button:nth-child(2) {
+    grid-column: span 2;
+  }
+  .pe-decision-grid > button:nth-child(3) {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .pe-decision-grid > div {
+    grid-row: 1;
+    grid-column: 4;
+  }
+  .pe-count:first-of-type {
+    grid-column: 2;
+  }
+  .pe-count:before {
+    content: attr(data-label) " ";
+    font-size: 10px;
+  }
+}

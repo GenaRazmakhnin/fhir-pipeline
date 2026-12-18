@@ -14,7 +14,9 @@ export type PackageInfo = {
   dependencies: Record<string, string>;
   bytes: Uint8Array;
 };
+export type NamedCondition = { name: string; expression: string };
 export type Decision = {
+  condition?: string;
   id: string;
   type: string;
   expression: string;
@@ -31,6 +33,7 @@ export type Derived = {
   required: string[];
 };
 export type Policy = {
+  conditions?: NamedCondition[];
   packages: PackageInfo[];
   rules: Decision[];
   derived: Derived[];

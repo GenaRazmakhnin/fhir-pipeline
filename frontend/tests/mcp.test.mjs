@@ -24,10 +24,13 @@ test("stdio advertises analysis and proposal tools without invoking an agent", a
       "compare_coverage",
       "compare_profiles",
       "explain_constraint",
+      "inspect_live",
       "inspect_profile",
       "inspect_source",
       "list_packages",
       "list_sources",
+      "open_live",
+      "preview_live",
       "propose_mapping",
       "propose_profile_override",
       "simulate_decisions",
@@ -36,7 +39,7 @@ test("stdio advertises analysis and proposal tools without invoking an agent", a
     ]);
     assert.deepEqual(
       tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name),
-      ["propose_mapping"],
+      ["propose_mapping", "open_live", "preview_live"],
     );
   } finally {
     await client.close();

@@ -1,3 +1,4 @@
+import { expandFml } from "./conditions.ts";
 import { reviewKey } from "./reviewKey";
 import { checkProfiles } from "./profiles";
 import type { Policy, ProfileResult } from "./profileTypes";
@@ -513,6 +514,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
                 "No automatic mapping for these fields. Enter FML to continue.",
               );
             data = await transform(data, map, pkg?.bytes, mappingPolicy);
+            change.effective.map = expandFml(map, mappingPolicy);
             change.status = "Mapped";
           }
           report = undefined;

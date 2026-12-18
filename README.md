@@ -84,3 +84,12 @@ node --test frontend/tests/*.mjs
 cargo test --manifest-path backend/Cargo.toml --locked
 cargo clippy --manifest-path backend/Cargo.toml --locked --all-targets -- -D warnings
 ```
+
+## Live decisions demo
+
+With the API serving `examples/sources` and Vite running, open [Observation decisions](http://127.0.0.1:5173/?profiles&live). For a second computer use the laptop's trusted LAN address instead of 127.0.0.1. Use synthetic data only on the HTTP dev server. The existing server API exposes the source folder and delivery operations to clients with network access.
+
+1. From the repository root run `node scripts/live-demo.mjs`. Enter the one-use code in **Live MCP** on the presenting computer within five minutes. Click **Connect**. The script is a deterministic MCP client using the same stdio server as an agent.
+2. Watch the draft, First in both orders, Collect and Unique. Each command runs the current browser input through R4 and the local profile checks. The six resources checked include the Bundle and its five Observation entries. Local validation excludes terminology bindings. The log stays in the current dialog. Click **Disconnect** when done.
+3. In **Decisions** compare matches, assignments and failures. **Conditions** edits shared FHIRPath predicates. Small inputs auto-simulate. For larger inputs use **Simulate**. In the FML editor insert a guard such as `src where (@condition(IsHeartRate)) -> tgt.id = (src.id);` inside a group whose source is an Observation. A Bundle requires explicit traversal to its entries. The macro expands before execution, download and freezing an active mapping. Renaming a condition requires updating FML references.
+4. For interactive agent use call `open_live`, pair, then `inspect_live` and `preview_live` on the same MCP connection. Pass the returned revision, a mode (unique, first, collect) and reverse (true reverses the draft's specific rules only). Inspect again after editing. Live tools return counts only. Browser polling uses an in-memory relay with one-hour sessions. Close the dialog or disconnect to revoke access. **Use preview** updates the local draft. Saving the contract, freezing and delivery remain separate user actions.

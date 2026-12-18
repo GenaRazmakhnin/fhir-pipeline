@@ -5,7 +5,10 @@ import type { Policy } from "./profileTypes.ts";
 // Guard file-specific explanations against a changed source or decision table.
 export function reviewKey(
   input: unknown,
-  policy?: Pick<Policy, "rules" | "mode" | "strict" | "derived"> & {
+  policy?: Pick<
+    Policy,
+    "rules" | "mode" | "strict" | "derived" | "conditions"
+  > & {
     packages: { hash: string }[];
   },
 ) {
@@ -16,6 +19,7 @@ export function reviewKey(
         packages: policy.packages.map((p) => p.hash),
         mode: policy.mode,
         strict: policy.strict,
+        conditions: policy.conditions?.length ? policy.conditions : undefined,
         rules: policy.rules.map((r) => [
           r.id,
           r.type,
@@ -23,6 +27,7 @@ export function reviewKey(
           r.group,
           r.expression,
           r.profile,
+          ...(r.condition ? [r.condition] : []),
         ]),
         derived: policy.derived.map((d) => [d.url, d.base, d.type, d.required]),
       },

@@ -1,3 +1,4 @@
+import { McpSetup } from "./McpSetup";
 import { FrozenControls } from "./FrozenControls";
 import { Builder, Execution } from "./Workflow";
 import { Snowflake, PencilLine } from "lucide-react";
@@ -233,7 +234,11 @@ function Studio() {
       build(false);
       const name = rt.records.input?.name;
       if (name && params.get("review") === name) rt.mapFile("input", name);
-      else start();
+      else if (params.has("live")) {
+        // Keep the paired designer mounted while the user explores the draft.
+        const contract = nodes.find((n) => n.id === "contract");
+        if (contract) void rt.run(contract);
+      } else start();
     }
   }, [demoReady]);
   const locked = rt.frozen || building;
@@ -333,6 +338,7 @@ function Studio() {
           {saved && <Check size={15} />}
           {sources ? "Session only" : saved ? "Layout saved" : "Not saved"}
         </span>
+        <a href="?mcp" target="_blank" rel="noopener" title="Live MCP setup">MCP</a>
         {sources ? (
           <a href="/">Editor</a>
         ) : (
@@ -585,6 +591,7 @@ function Studio() {
 }
 
 export default function App() {
+  if (params.has("mcp")) return <McpSetup />;
   return (
     <ReactFlowProvider>
       <Studio />

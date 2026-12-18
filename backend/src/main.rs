@@ -1,3 +1,4 @@
+mod live;
 mod agent;
 mod destination;
 mod sources;
@@ -8,6 +9,7 @@ async fn main() -> std::io::Result<()> {
     let app = Router::new()
         .merge(destination::router())
         .merge(agent::router())
+        .merge(live::router())
         .merge(sources::router())
         .route("/api/health", get(|| async { "ok" }));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;

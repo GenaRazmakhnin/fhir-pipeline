@@ -1,0 +1,39 @@
+.live-decisions {
+  background: #f3f5ff;
+  border-bottom: 1px solid #dcdff4;
+  padding: 7px 24px;
+  color: #433989;
+  font-size: 12px;
+  max-height: 28vh;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.live-decisions > div {
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+}
+.live-decisions .live-trace {
+  display: grid;
+  gap: 3px;
+  margin: 5px 0;
+  color: #576083;
+  font-variant-numeric: tabular-nums;
+}
+.live-trace span:first-child {
+  font-weight: 650;
+  color: #362780;
+}
+.pe-modal .live-decisions input:not([type="checkbox"]) {
+  width: 145px;
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.live-decisions button {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.live-decisions button:disabled {
+  opacity: 0.5;
+}

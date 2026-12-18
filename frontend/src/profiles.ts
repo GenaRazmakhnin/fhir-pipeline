@@ -1,3 +1,4 @@
+import { resolveConditions } from "./conditions.ts";
 import { derivedDefinition } from "./exportDerived.ts";
 import type {
   Decision,
@@ -298,6 +299,7 @@ export async function checkProfiles(
   onAssign?: (resource: object, canonical: string) => void,
   baseline?: Awaited<ReturnType<typeof validate>>,
 ): Promise<ProfileResult> {
+  policy = resolveConditions(policy);
   const { Fhir } = await loadWasm();
   const rows = entries(input);
   const warnings = ["Terminology bindings are not checked locally."];

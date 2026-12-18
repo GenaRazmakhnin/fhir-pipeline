@@ -49,3 +49,31 @@
   line-height: 1.5;
   color: #b13540;
 }
+.fml-conditions,
+.fml-expanded {
+  padding: 10px 12px;
+  font-size: 12px;
+  background: #f5f4ff;
+}
+.fml-conditions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.fml-conditions button {
+  color: var(--purple);
+  background: white;
+  font-size: 12px;
+  padding: 4px 8px;
+}
+.fml-expanded summary {
+  cursor: pointer;
+  color: var(--purple);
+}
+.fml-expanded pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 230px;
+  overflow: auto;
+}

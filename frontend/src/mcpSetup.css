@@ -1,0 +1,89 @@
+.ms {
+  background: #f6f7fc;
+  min-height: 100dvh;
+  line-height: 1.55;
+}
+.ms header {
+  background: white;
+  justify-content: space-between;
+}
+.ms article {
+  width: min(820px, 94vw);
+  margin: auto;
+  padding: 36px 0;
+}
+.ms h1 {
+  font-size: 32px;
+  letter-spacing: -1px;
+  margin: 2px 0;
+}
+.ms h2 {
+  font-size: 17px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+.ms h2 svg,
+.ms small {
+  color: var(--purple);
+}
+.ms small {
+  font-weight: 650;
+  letter-spacing: 1.2px;
+}
+.ms p {
+  color: #555f79;
+  margin: 10px 0 16px;
+}
+.ms section {
+  padding: 22px 25px;
+  margin: 16px 0;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.ms-row,
+.ms-snippet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ms article > .ms-row {
+  justify-content: space-between;
+}
+.ms [aria-pressed="true"] {
+  background: #ebe8ff;
+  color: #5241b9;
+  font-weight: 600;
+}
+.ms-snippet {
+  background: #222738;
+  color: #f8f8ff;
+  border-radius: 10px;
+  padding: 12px 15px;
+}
+.ms-snippet pre {
+  flex: 1;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.ms-snippet button,
+.ms-snippet svg {
+  color: #dde2ff;
+  font-size: 12px;
+}
+.ms-snippet button:hover {
+  background: #414962;
+}
+.ms a.primary {
+  display: inline-flex;
+  margin-top: 15px;
+  background: var(--purple);
+  color: white;
+  padding: 10px 16px;
+}

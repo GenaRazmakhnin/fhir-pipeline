@@ -43,9 +43,21 @@ export function suggestRules(packages: PackageInfo[]): Decision[] {
   return rules;
 }
 export function demoPolicy(pkg: PackageInfo): Policy {
+  const rules = suggestRules([pkg])
+    .slice(0, 3)
+    .map((rule) => ({
+      ...rule,
+      condition:
+        "Is" +
+        rule.label.replaceAll(" ", "").replace(/^VitalSigns$/, "VitalSign"),
+    }));
   return {
     packages: [pkg],
-    rules: suggestRules([pkg]).slice(0, 3),
+    rules,
+    conditions: rules.map(({ condition: name, expression }) => ({
+      name,
+      expression,
+    })),
     derived: [],
     mode: "unique",
     strict: false,

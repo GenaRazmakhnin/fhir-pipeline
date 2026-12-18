@@ -15,7 +15,8 @@ const rule = z.object({
   profile: url,
   group: z.enum(["common", "specific", "fallback"]),
   enabled: z.boolean(),
-  expression: z.string().max(2048),
+  condition: name.optional(),
+  expression: z.string().max(8192),
 });
 const child = z.object({
   type: name,
@@ -26,6 +27,10 @@ const child = z.object({
 });
 export const manifest = z.object({
   packages: z.array(z.object({ name, version: name, hash: name })).max(32),
+  conditions: z
+    .array(z.object({ name, expression: z.string().min(1).max(8192) }))
+    .max(256)
+    .optional(),
   rules: z.array(rule).max(256),
   derived: z.array(child).max(64),
   mode: z.enum(["unique", "first", "collect"]),
@@ -36,7 +41,7 @@ const root =
   fileURLToPath(new URL("../frontend/src/fixtures/", import.meta.url));
 async function catalog() {
   const files = (await readdir(root, { withFileTypes: true })).filter(
-    (e) => e.isFile() && !e.name.startsWith(".") && e.name.endsWith(".tgz"),
+    (e) => e.isFile() && !e.name.startsWith(".") && e.name.endsWith(".tgz")
   );
   if (files.length > 32) throw Error();
   const result = [];
@@ -55,8 +60,8 @@ export async function resolvePolicy(config) {
   const selected = config.packages.map((pin) =>
     packages.find(
       (p) =>
-        p.hash === pin.hash && p.version === pin.version && p.name === pin.name,
-    ),
+        p.hash === pin.hash && p.version === pin.version && p.name === pin.name
+    )
   );
   if (selected.some((p) => !p)) throw Error();
   return { ...config, packages: selected };
@@ -65,12 +70,12 @@ async function inspect(canonical, hash) {
   const all = await catalog();
   const candidates = all.filter(
     (p) =>
-      (!hash || p.hash === hash) && p.profiles.some((s) => s.url === canonical),
+      (!hash || p.hash === hash) && p.profiles.some((s) => s.url === canonical)
   );
   if (candidates.length !== 1) throw Error();
   const pkg = candidates[0];
   const sd = readPackage(pkg.bytes).resources.find(
-    (s) => s.resourceType === "StructureDefinition" && s.url === canonical,
+    (s) => s.resourceType === "StructureDefinition" && s.url === canonical
   );
   const elements = (sd.snapshot?.element ?? sd.differential?.element ?? []).map(
     (e) => ({
@@ -84,7 +89,7 @@ async function inspect(canonical, hash) {
       slices: e.slicing?.discriminator,
       invariants: e.constraint?.map((c) => c.key),
       fixed: Object.keys(e).filter((k) => /^fixed|^pattern/.test(k)),
-    }),
+    })
   );
   return {
     package: info(pkg),
@@ -104,14 +109,14 @@ export function profileTools(tool, file, load) {
         dependencies: p.dependencies,
         count: p.profiles.length,
         profiles: type ? p.profiles.filter((q) => q.type === type) : undefined,
-      })),
+      }))
   );
   const query = { canonical: url, hash: name.optional() };
   tool(
     "inspect_profile",
     "Inspect declared profile constraints, cardinalities, slices and binding metadata.",
     query,
-    ({ canonical, hash }) => inspect(canonical, hash),
+    ({ canonical, hash }) => inspect(canonical, hash)
   );
   tool(
     "explain_constraint",
@@ -125,10 +130,10 @@ export function profileTools(tool, file, load) {
           (e) =>
             e.id === path ||
             e.id.startsWith(path + ".") ||
-            e.id.startsWith(path + ":"),
+            e.id.startsWith(path + ":")
         ),
       };
-    },
+    }
   );
   tool(
     "compare_profiles",
@@ -149,11 +154,11 @@ export function profileTools(tool, file, load) {
         right: b.source,
         changes: [...new Set([...l.keys(), ...r.keys()])]
           .filter(
-            (id) => JSON.stringify(l.get(id)) !== JSON.stringify(r.get(id)),
+            (id) => JSON.stringify(l.get(id)) !== JSON.stringify(r.get(id))
           )
           .map((id) => ({ id, before: l.get(id), after: r.get(id) })),
       };
-    },
+    }
   );
   tool(
     "suggest_profile_rules",
@@ -161,7 +166,7 @@ export function profileTools(tool, file, load) {
     { hash: name.optional() },
     async ({ hash }) => {
       const packages = (await catalog()).filter((p) =>
-        hash ? p.hash === hash : p.name === "hl7.fhir.us.core",
+        hash ? p.hash === hash : p.name === "hl7.fhir.us.core"
       );
       return {
         packages: packages.map(info),
@@ -170,7 +175,7 @@ export function profileTools(tool, file, load) {
         mode: "unique",
         strict: false,
       };
-    },
+    }
   );
   const schema = { file, policy: manifest };
   const run = async ({ file, policy }) =>
@@ -180,8 +185,9 @@ export function profileTools(tool, file, load) {
     "Count hits, assignments, conflicts and unclassified resources without showing record values.",
     schema,
     async (args) => {
-      const { routes, unmatched, conflicts, assignments, checked } =
-        await run(args);
+      const { routes, unmatched, conflicts, assignments, checked } = await run(
+        args
+      );
       return {
         routes: routes.map(({ id, assigned, matched, failed }) => ({
           id,
@@ -194,7 +200,7 @@ export function profileTools(tool, file, load) {
         assignments,
         checked,
       };
-    },
+    }
   );
   tool(
     "validate_contract",
@@ -208,7 +214,7 @@ export function profileTools(tool, file, load) {
         moreIssues: Math.max(0, issues.length - 200),
         routes: routes.map(({ expression, ...r }) => r),
       };
-    },
+    }
   );
   tool(
     "propose_profile_override",
@@ -237,6 +243,6 @@ export function profileTools(tool, file, load) {
         valid: result.valid,
         issues: result.issues.slice(0, 100),
       };
-    },
+    }
   );
 }

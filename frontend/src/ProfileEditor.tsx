@@ -1,3 +1,4 @@
+import { resolveConditions } from "./conditions";
 import { useState, useRef, useEffect, useMemo } from "react";
 import {
   Plus,
@@ -29,6 +30,9 @@ import type {
 } from "./profileTypes";
 import { ProfileReport } from "./ProfileReport";
 import "./profileEditor.css";
+import "./decisions.css";
+import { ConditionLibrary } from "./ConditionLibrary";
+import { LiveDecisions } from "./LiveDecisions";
 
 type Props = {
   input?: unknown;
@@ -46,7 +50,7 @@ const blank: Policy = {
 };
 const uid = () =>
   Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) =>
-    n.toString(16),
+    n.toString(16)
   ).join("-");
 const loinc = "http://loinc.org",
   category = "http://terminology.hl7.org/CodeSystem/observation-category";
@@ -64,11 +68,16 @@ function coding(path: string, system: string, code: string) {
 }
 const fieldName = z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/);
 const text = z.string().trim().min(1);
+const conditionName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/);
 const manifest = z.object({
+  conditions: z
+    .array(z.object({ name: conditionName, expression: text }))
+    .default([]),
   packages: z.array(z.object({ hash: text, name: text, version: text })),
   rules: z.array(
     z.object({
       id: text,
+      condition: conditionName.optional(),
       type: fieldName,
       profile: text,
       enabled: z.boolean(),
@@ -78,7 +87,7 @@ const manifest = z.object({
         .trim()
         .transform((v) => v || "true"),
       group: z.enum(["common", "specific", "fallback"]),
-    }),
+    })
   ),
   derived: z.array(
     z.object({
@@ -90,10 +99,10 @@ const manifest = z.object({
         .array(
           z
             .string()
-            .regex(/^([a-zA-Z][a-zA-Z0-9]*\.)*[a-zA-Z][a-zA-Z0-9]*(\[x\])?$/),
+            .regex(/^([a-zA-Z][a-zA-Z0-9]*\.)*[a-zA-Z][a-zA-Z0-9]*(\[x\])?$/)
         )
         .min(1),
-    }),
+    })
   ),
   strict: z.boolean(),
   mode: z.enum(["unique", "collect", "first"]),
@@ -109,7 +118,7 @@ function download(draft: Policy) {
       })),
     },
     null,
-    2,
+    2
   );
   saveJson(body, "profile-policy.json");
 }
@@ -124,7 +133,7 @@ function restore(json: string, packages: PackageInfo[]): Policy {
   const cfg = manifest.parse(JSON.parse(json));
   const matched = cfg.packages.map((p) => {
     const found = packages.find(
-      (q) => q.hash === p.hash && q.name === p.name && q.version === p.version,
+      (q) => q.hash === p.hash && q.name === p.name && q.version === p.version
     );
     if (!found) throw Error("Attach matching packages first.");
     return found;
@@ -134,7 +143,7 @@ function restore(json: string, packages: PackageInfo[]): Policy {
     new Set(matched).size !== matched.length
   )
     throw Error();
-  return { ...cfg, packages: matched };
+  return resolveConditions({ ...cfg, packages: matched });
 }
 
 function Condition({
@@ -155,11 +164,11 @@ function Condition({
   const condition = path
     ? val + ".exists()"
     : id
-      ? "identifier.where(system = " +
-        literal(sys) +
-        (val ? " and value = " + literal(val) : "") +
-        ").exists()"
-      : coding(kind, sys, val);
+    ? "identifier.where(system = " +
+      literal(sys) +
+      (val ? " and value = " + literal(val) : "") +
+      ").exists()"
+    : coding(kind, sys, val);
   const valid = path
     ? /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)*$/.test(val)
     : sys && (id || val);
@@ -178,8 +187,8 @@ function Condition({
                 k === "category.coding"
                   ? category
                   : k === "code.coding"
-                    ? loinc
-                    : "",
+                  ? loinc
+                  : ""
               );
             }}
           >
@@ -266,7 +275,7 @@ function Derive({
   const [name, rename] = useState("Local" + profile.type),
     [url, change] = useState(
       "https://example.org/fhir/StructureDefinition/local-" +
-        profile.type.toLowerCase(),
+        profile.type.toLowerCase()
     ),
     [fields, set] = useState("");
   const required = [...new Set(fields.split(/[\s,]+/).filter(Boolean))];
@@ -347,14 +356,14 @@ type Sections = {
 };
 async function inspectDefinition(
   pkg: PackageInfo,
-  url: string,
+  url: string
 ): Promise<Sections> {
   // readIG has already initialized the WASM instance for this package.
   const { readPackage } = await import("@octofhir/wasm-r4");
   const { resources } = readPackage(pkg.bytes);
   const sd = resources.find(
     (s: { resourceType: string; url?: string }) =>
-      s.resourceType === "StructureDefinition" && s.url === url,
+      s.resourceType === "StructureDefinition" && s.url === url
   );
   if (!sd) throw Error();
   return { snapshot: sd.snapshot, differential: sd.differential };
@@ -377,7 +386,7 @@ function ElementTable({ sections }: { sections: Sections }) {
         (scope === "ms" && e.mustSupport) ||
         (scope === "slice" && (e.sliceName || e.slicing)) ||
         (scope === "binding" && e.binding) ||
-        (scope === "constraints" && e.constraint?.length)),
+        (scope === "constraints" && e.constraint?.length))
   );
   if (!snap.length && !diff.length)
     return <p>No element definitions in this package.</p>;
@@ -518,7 +527,7 @@ function ProfileDetails({
       },
       () => {
         if (live) fail(true);
-      },
+      }
     );
     return () => {
       live = false;
@@ -529,8 +538,8 @@ function ProfileDetails({
   return (
     <details onToggle={(e) => toggle(e.currentTarget.open)}>
       <summary>
-        {local ? "Local profile" : (p.version ?? "Profile")} ·{" "}
-        {p.required.length} required paths · Inspect constraints
+        {local ? "Local profile" : p.version ?? "Profile"} · {p.required.length}{" "}
+        required paths · Inspect constraints
       </summary>
       {pkg && (
         <small>
@@ -544,7 +553,7 @@ function ProfileDetails({
           onClick={() =>
             saveJson(
               JSON.stringify(child, null, 2),
-              "StructureDefinition-" + child.name + ".json",
+              "StructureDefinition-" + child.name + ".json"
             )
           }
         >
@@ -591,21 +600,22 @@ function Designer({
   }, []);
   function update(next: Partial<Policy>) {
     set({ ...draft, ...next });
+    liveWarn(false);
     preview(undefined);
     warn("");
   }
   const catalog = useMemo(
     () => draft.packages.flatMap((p) => p.profiles),
-    [draft.packages],
+    [draft.packages]
   );
   const owner = useMemo(
     () =>
       new Map(
         draft.packages.flatMap((pkg) =>
-          pkg.profiles.map((p) => [p, pkg] as const),
-        ),
+          pkg.profiles.map((p) => [p, pkg] as const)
+        )
       ),
-    [draft.packages],
+    [draft.packages]
   );
   const profiles: ProfileInfo[] = [...draft.derived, ...catalog];
   const known = new Set(profiles.map((p) => p.url));
@@ -615,14 +625,14 @@ function Designer({
       (!type || type === p.type) &&
       (p.type + " " + p.name + " " + p.url)
         .toLowerCase()
-        .includes(query.trim().toLowerCase()),
+        .includes(query.trim().toLowerCase())
   );
   const suggestions = useMemo(
     () => suggestRules(draft.packages),
-    [draft.packages],
+    [draft.packages]
   );
   const presets = suggestions.filter(
-    (s) => !draft.rules.some((r) => r.profile === s.profile),
+    (s) => !draft.rules.some((r) => r.profile === s.profile)
   );
   function ruleFor(p: ProfileInfo): Decision {
     const suggested = suggestions.find((s) => s.profile === p.url);
@@ -636,26 +646,37 @@ function Designer({
       group: suggested?.group ?? "specific",
     };
   }
-  const issue =
-    known.size !== profiles.length
-      ? "Duplicate canonical URLs. Load a single version per profile."
-      : draft.derived.some(
-            (d) =>
-              d.base.split("|")[0] !==
-                "http://hl7.org/fhir/StructureDefinition/" + d.type &&
-              !profiles.some(
-                (p) => p.url === d.base.split("|")[0] && p.type === d.type,
-              ),
+  const conditions = draft.conditions ?? [];
+  const issue = conditions.some(
+    (c) => !conditionName.safeParse(c.name).success || !c.expression.trim()
+  )
+    ? "Conditions require a FHIRPath expression and a name starting with a letter or underscore, followed by letters, digits or underscores."
+    : new Set(conditions.map((c) => c.name)).size !== conditions.length
+    ? "Use unique condition names."
+    : draft.rules.some(
+        (r) =>
+          r.condition !== undefined &&
+          !conditions.some((c) => c.name === r.condition)
+      )
+    ? "A rule references a missing condition. Restore the condition or select a different one."
+    : known.size !== profiles.length
+    ? "Duplicate canonical URLs. Load a single version per profile."
+    : draft.derived.some(
+        (d) =>
+          d.base.split("|")[0] !==
+            "http://hl7.org/fhir/StructureDefinition/" + d.type &&
+          !profiles.some(
+            (p) => p.url === d.base.split("|")[0] && p.type === d.type
           )
-        ? "Attach the parent package for derived profiles."
-        : draft.rules.some(
-              (r) =>
-                !profiles.some((p) => p.url === r.profile && p.type === r.type),
-            )
-          ? "Some rules reference missing profiles. Restore the packages or remove these rules."
-          : draft.rules.some((r) => !r.expression.trim() || !r.label.trim())
-            ? "Complete every rule name and expression."
-            : "";
+      )
+    ? "Attach the parent package for derived profiles."
+    : draft.rules.some(
+        (r) => !profiles.some((p) => p.url === r.profile && p.type === r.type)
+      )
+    ? "Some rules reference missing profiles. Restore the packages or remove these rules."
+    : draft.rules.some((r) => !r.expression.trim() || !r.label.trim())
+    ? "Complete every rule name and expression."
+    : "";
   async function attach(items: (File | Uint8Array)[]) {
     loading("Reading packages…");
     warn("");
@@ -665,7 +686,7 @@ function Designer({
         const pkg = await readIG(
           item instanceof Uint8Array
             ? item
-            : new Uint8Array(await item.arrayBuffer()),
+            : new Uint8Array(await item.arrayBuffer())
         );
         if (!next.some((x) => x.hash === pkg.hash)) next.push(pkg);
       }
@@ -674,7 +695,7 @@ function Designer({
       else update({ packages: next });
     } catch {
       warn(
-        "Could not load the selection. Check that each archive is a supported R4 IG package.",
+        "Could not load the selection. Check that each archive is a supported R4 IG package."
       );
     } finally {
       loading("");
@@ -704,13 +725,56 @@ function Designer({
       go(3);
     } catch {
       warn(
-        "Cannot simulate. Check the FHIR input, profile dependencies, rule syntax and derived paths.",
+        "Cannot simulate. Check the FHIR input, profile dependencies, rule syntax and derived paths."
       );
     } finally {
       loading("");
     }
   }
-  const tabs = ["Packages", "Profiles", "Decisions", "Simulation"];
+  const [liveError, liveWarn] = useState(false);
+  const count = Array.isArray(input)
+    ? input.length
+    : (input as { entry?: unknown[] })?.entry?.length ?? 1;
+  const auto = count <= 200;
+  useEffect(() => {
+    preview(undefined);
+    liveWarn(false);
+  }, [input]);
+  useEffect(() => {
+    if (
+      (tab !== 2 && tab !== 4) ||
+      input == null ||
+      !auto ||
+      !draft.rules.length ||
+      issue ||
+      result ||
+      busy
+    )
+      return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      checkProfiles(input, draft).then(
+        (r) => {
+          if (!cancelled) preview(r);
+        },
+        () => {
+          if (!cancelled) liveWarn(true);
+        }
+      );
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [tab, input, auto, draft, issue, result, busy]);
+  const tabs = [
+    "Packages",
+    "Profiles",
+    "Decisions",
+    "Simulation",
+    "Conditions",
+  ];
+
   const locked = !!busy || disabled;
   const quick = !locked && presets.length > 0 && (
     <button
@@ -736,8 +800,8 @@ function Designer({
         </div>
         <button
           className="minor"
-          disabled={!!busy}
-          onClick={() => download(draft)}
+          disabled={!!busy || !!issue}
+          onClick={() => download(resolveConditions(draft))}
         >
           <Download />
           Export rules
@@ -770,7 +834,7 @@ function Designer({
               go(2);
             } catch {
               warn(
-                "Check the policy JSON and attach all matching IG packages first. Package hashes must match.",
+                "Check the policy JSON and attach all matching IG packages first. Package hashes must match."
               );
             } finally {
               loading("");
@@ -783,18 +847,26 @@ function Designer({
       </div>
       <div className="pe-nav">
         {tabs.map((label, i) => {
-          const Icon = [PackageOpen, BookOpen, GitBranch, ClipboardCheck][i];
+          const Icon = [
+            PackageOpen,
+            BookOpen,
+            GitBranch,
+            ClipboardCheck,
+            BookOpen,
+          ][i];
           return (
             <button key={label} aria-pressed={tab === i} onClick={() => go(i)}>
               <Icon />
               {label}
-              {i < 3 && (
+              {i !== 3 && (
                 <span>
                   {
                     [
                       draft.packages.length,
                       profiles.length,
                       draft.rules.length,
+                      0,
+                      conditions.length,
                     ][i]
                   }
                 </span>
@@ -803,6 +875,12 @@ function Designer({
           );
         })}
       </div>
+      <LiveDecisions
+        policy={draft}
+        input={input}
+        onChange={update}
+        disabled={locked}
+      />
       <div className="pe-page" key={tab}>
         <fieldset
           disabled={locked && tab !== 1}
@@ -897,10 +975,10 @@ function Designer({
                         {name === "hl7.fhir.r4.core" && version === "4.0.1"
                           ? "Built in"
                           : draft.packages.some(
-                                (p) => p.name === name && p.version === version,
-                              )
-                            ? "Attached"
-                            : "Not attached"}
+                              (p) => p.name === name && p.version === version
+                            )
+                          ? "Attached"
+                          : "Not attached"}
                       </p>
                     ))}
                     <code>{pkg.hash}</code>
@@ -965,7 +1043,7 @@ function Designer({
                           onClick={() =>
                             update({
                               derived: draft.derived.filter(
-                                (d) => d.url !== p.url,
+                                (d) => d.url !== p.url
                               ),
                             })
                           }
@@ -1006,7 +1084,7 @@ function Designer({
                                 group: "common",
                               },
                             ],
-                            [...draft.derived, d],
+                            [...draft.derived, d]
                           )
                         }
                       />
@@ -1015,6 +1093,17 @@ function Designer({
                 );
               })}
             </>
+          )}
+          {tab === 4 && (
+            <ConditionLibrary
+              draft={draft}
+              update={update}
+              result={result}
+              openRule={(id) => {
+                edit(id);
+                go(2);
+              }}
+            />
           )}
           {tab === 2 && (
             <>
@@ -1070,21 +1159,79 @@ function Designer({
                   </p>
                 </div>
               )}
+              {!!draft.rules.length && (
+                <>
+                  <div className="pe-live" aria-live="polite">
+                    <strong>Decision table</strong>
+                    {result ? (
+                      <>
+                        <span>{result.checked} checked</span>
+                        <span>{result.assignments} assigned</span>
+                        <span className={result.conflicts ? "pe-invalid" : ""}>
+                          {result.conflicts} conflicts
+                        </span>
+                        <span>{result.unmatched} unmatched</span>
+                        <span
+                          className={result.profileFailed ? "pe-invalid" : ""}
+                        >
+                          {result.profileFailed} failed IG
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {input == null
+                          ? "Run the source first"
+                          : issue || liveError
+                          ? "Check conditions and profile dependencies"
+                          : auto
+                          ? "Checking draft…"
+                          : "Select Simulate for large inputs"}
+                      </span>
+                    )}
+                  </div>
+                  {result?.issues
+                    .filter((x) => x.code === "CONFLICT")
+                    .map((x, i) => (
+                      <div key={i} className="pe-note pe-alert">
+                        {x.count} overlapping ·{" "}
+                        {x.rules
+                          .map(
+                            (id) =>
+                              draft.rules.find((r) => r.id === id)?.label ?? id
+                          )
+                          .join(" + ")}{" "}
+                        · No specialized profile assigned for this overlap.
+                      </div>
+                    ))}
+                  <div className="pe-decision-grid pe-decision-head">
+                    <span>#</span>
+                    <div style={{ justifyContent: "start" }}>
+                      Target profile
+                    </div>
+                    <div style={{ justifyContent: "start" }}>
+                      When · FHIRPath
+                    </div>
+                    <span>Matched</span>
+                    <span>Assigned</span>
+                    <span>Failed</span>
+                    <span>Priority / Edit</span>
+                  </div>
+                </>
+              )}
               {draft.rules.map((r, i) => {
                 const stat = result?.routes.find((v) => v.id === r.id);
                 const patch = (v: Partial<Decision>) => patchRule(i, v);
                 return (
                   <div className="pe-card pe-rule" key={r.id}>
-                    <div className="pe-row">
+                    <div className="pe-decision-grid">
                       <input
                         type="checkbox"
                         aria-label={"Enable " + r.label}
                         checked={r.enabled}
                         onChange={(e) => patch({ enabled: e.target.checked })}
                       />
-                      <span className="pe-chip">{r.type}</span>
                       <button
-                        className="pe-grow"
+                        title={r.profile}
                         aria-expanded={active === r.id}
                         onClick={() => edit(active === r.id ? "" : r.id)}
                       >
@@ -1092,46 +1239,87 @@ function Designer({
                           {i + 1}. {r.label}
                         </b>
                         <small>
-                          {r.group} ·{" "}
-                          {r.expression === "true"
-                            ? "All records"
-                            : r.expression}
+                          {r.type} · {r.group}
                         </small>
                       </button>
-                      {stat && (
-                        <small>
-                          {stat.matched} matched · {stat.assigned} assigned ·{" "}
-                          {stat.failed} failed
-                        </small>
-                      )}
                       <button
-                        aria-label="Move up"
-                        disabled={i === 0}
-                        onClick={() => move(i, i - 1)}
-                      >
-                        <ArrowUp />
-                      </button>
-                      <button
-                        aria-label="Move down"
-                        disabled={i === draft.rules.length - 1}
-                        onClick={() => move(i, i + 1)}
-                      >
-                        <ArrowDown />
-                      </button>
-                      <button
-                        aria-label={"Delete " + r.label}
-                        onClick={() =>
-                          update({ rules: draft.rules.filter((x) => x !== r) })
+                        title={
+                          conditions.find((c) => c.name === r.condition)
+                            ?.expression ?? r.expression
                         }
-                      >
-                        <Trash2 />
-                      </button>
-                      <button
-                        aria-label={"Edit " + r.label}
                         onClick={() => edit(active === r.id ? "" : r.id)}
                       >
-                        {active === r.id ? <ChevronUp /> : <ChevronDown />}
+                        <code>
+                          {r.condition ??
+                            (r.expression === "true"
+                              ? "All records"
+                              : r.expression)}
+                        </code>
+                        <small>{r.condition ? "Shared" : "Inline"}</small>
                       </button>
+                      <span data-label="Match" className="pe-count">
+                        {stat?.matched ?? "—"}
+                      </span>
+                      <span
+                        data-label="Assign"
+                        className={
+                          "pe-count " +
+                          (stat && stat.matched > stat.assigned
+                            ? "pe-skip"
+                            : stat?.assigned
+                            ? "pe-positive"
+                            : "")
+                        }
+                        title={
+                          stat && stat.matched > stat.assigned
+                            ? stat.matched -
+                              stat.assigned +
+                              " skipped by priority or conflict"
+                            : ""
+                        }
+                      >
+                        {stat?.assigned ?? "—"}
+                      </span>
+                      <span
+                        data-label="Fail"
+                        className={
+                          "pe-count " + (stat?.failed ? "pe-negative" : "")
+                        }
+                      >
+                        {stat?.failed ?? "—"}
+                      </span>
+                      <div>
+                        <button
+                          aria-label="Move up"
+                          disabled={i === 0}
+                          onClick={() => move(i, i - 1)}
+                        >
+                          <ArrowUp />
+                        </button>
+                        <button
+                          aria-label="Move down"
+                          disabled={i === draft.rules.length - 1}
+                          onClick={() => move(i, i + 1)}
+                        >
+                          <ArrowDown />
+                        </button>
+                        <button
+                          aria-label={"Delete " + r.label}
+                          onClick={() =>
+                            update({
+                              rules: draft.rules.filter((x) => x !== r),
+                            })
+                          }
+                        >
+                          <Trash2 />
+                        </button>
+                        <button
+                          aria-label={"Edit " + r.label}
+                          onClick={() => edit(active === r.id ? "" : r.id)}
+                        >
+                          {active === r.id ? <ChevronUp /> : <ChevronDown />}
+                        </button>
+                      </div>
                     </div>
                     {active === r.id && (
                       <div className="pe-rule-body">
@@ -1182,7 +1370,73 @@ function Designer({
                             </select>
                           </label>
                         </div>
-                        <Condition rule={r} patch={patch} />
+                        <div className="pe-row">
+                          <label className="pe-cell pe-grow">
+                            Condition
+                            <select
+                              value={r.condition ?? ""}
+                              onChange={(e) => {
+                                const c = conditions.find(
+                                  (c) => c.name === e.target.value
+                                );
+                                patch({
+                                  condition: c?.name,
+                                  expression: c?.expression ?? r.expression,
+                                });
+                              }}
+                            >
+                              <option value="">Inline FHIRPath</option>
+                              {conditions.map((c, k) => (
+                                <option key={k} value={c.name}>
+                                  {c.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <button className="minor" onClick={() => go(4)}>
+                            Condition library
+                          </button>
+                          {!r.condition && (
+                            <button
+                              className="minor"
+                              disabled={!r.expression.trim()}
+                              onClick={() => {
+                                let n = conditions.length + 1;
+                                while (
+                                  conditions.some(
+                                    (c) => c.name === "Condition" + n
+                                  )
+                                )
+                                  n++;
+                                const name = "Condition" + n;
+                                update({
+                                  conditions: [
+                                    ...conditions,
+                                    { name, expression: r.expression },
+                                  ],
+                                  rules: draft.rules.map((x) =>
+                                    x === r ? { ...r, condition: name } : x
+                                  ),
+                                });
+                                go(4);
+                              }}
+                            >
+                              Save as condition
+                            </button>
+                          )}
+                        </div>
+                        {r.condition ? (
+                          <div className="pe-note">
+                            <code>
+                              {
+                                conditions.find((c) => c.name === r.condition)
+                                  ?.expression
+                              }
+                            </code>
+                          </div>
+                        ) : (
+                          <Condition rule={r} patch={patch} />
+                        )}
                         <code>{r.profile}</code>
                       </div>
                     )}
@@ -1279,8 +1533,8 @@ function Designer({
             (disabled
               ? "Read only"
               : input == null
-                ? "Run the source to enable simulation."
-                : "Simulation uses the current input. Only aggregate results are shown.")}
+              ? "Run the source to enable simulation."
+              : "Simulation uses the current input. Only aggregate results are shown.")}
         </span>
         <button
           className="minor"
@@ -1295,7 +1549,7 @@ function Designer({
             className="primary"
             disabled={!!busy || !!issue}
             onClick={() => {
-              onChange(draft);
+              onChange(resolveConditions(draft));
               close();
             }}
           >
@@ -1309,6 +1563,20 @@ function Designer({
 export function ProfileEditor(props: Props) {
   const [open, show] = useState(false);
   const { policy, disabled } = props;
+  const opened = useRef(false);
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (
+      !opened.current && !disabled &&
+      q.has("profiles") &&
+      q.has("live") &&
+      policy &&
+      props.input != null
+    ) {
+      opened.current = true;
+      show(true);
+    }
+  }, [policy, props.input, disabled]);
   return (
     <div className="pe-entry">
       <h3>
@@ -1328,8 +1596,8 @@ export function ProfileEditor(props: Props) {
         {disabled
           ? "View profile rules"
           : policy
-            ? "Edit profile rules"
-            : "Configure profiles"}
+          ? "Edit profile rules"
+          : "Configure profiles"}
       </button>
       {open && <Designer {...props} close={() => show(false)} />}
     </div>

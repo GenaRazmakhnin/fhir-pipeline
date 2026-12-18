@@ -1,3 +1,4 @@
+import { expandFml } from "./conditions.ts";
 import type { Policy } from "./profileTypes";
 import { fhirContext } from "./engine";
 import { useEffect, useRef, useState } from "react";
@@ -28,7 +29,7 @@ const fml = StreamLanguage.define({
       return "string";
     if (
       stream.match(
-        /^(map|uses|imports|as|alias|source|target|group|then|where|check|log|extends|conceptmap|prefix|default|let)\b/,
+        /^(map|uses|imports|as|alias|source|target|group|then|where|check|log|extends|conceptmap|prefix|default|let)\b/
       )
     )
       return "keyword";
@@ -71,6 +72,13 @@ type Props = {
 };
 
 export default function FmlEditor({ value, onChange, ig, policy }: Props) {
+  let compiled: string | undefined;
+  let expansionError = "";
+  try {
+    compiled = expandFml(value, policy);
+  } catch (e) {
+    expansionError = e instanceof Error ? e.message : "Unknown condition";
+  }
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const update = useRef(onChange);
@@ -155,33 +163,72 @@ export default function FmlEditor({ value, onChange, ig, policy }: Props) {
     const timer = setTimeout(() => {
       try {
         if (view.state.doc.toString() !== text) return;
-        const found = check(runtime, text);
+        if (compiled === undefined) return;
+        const expanded = compiled.replace(/\r\n?/g, "\n");
+        const found = check(runtime, expanded).map((d) =>
+          expanded === text
+            ? d
+            : { ...d, from: 0, to: 0, message: "Expanded FML · " + d.message }
+        );
         view.dispatch(setDiagnostics(view.state, found));
         setIssues(found);
         setStatus(
           found.length
             ? found.length + " issue" + (found.length === 1 ? "" : "s")
-            : "FML check passed",
+            : "FML check passed"
         );
       } catch (e) {
         setStatus(String(e));
       }
     }, 280);
     return () => clearTimeout(timer);
-  }, [runtime, value]);
+  }, [runtime, value, compiled]);
 
   return (
     <div className="fml-editor">
+      {!!policy?.conditions?.length && (
+        <div className="fml-conditions">
+          <strong>Insert FHIRPath guard</strong>
+          {policy.conditions.map((c) => (
+            <button
+              type="button"
+              key={c.name}
+              title={c.expression}
+              onClick={() => {
+                const view = editor.current!;
+                view.dispatch(
+                  view.state.replaceSelection(
+                    "where (@condition(" + c.name + "))"
+                  )
+                );
+                view.focus();
+              }}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
       <div ref={host} />
+      {compiled !== undefined && compiled !== value && (
+        <details className="fml-expanded">
+          <summary>Expanded FML · used on run and freeze</summary>
+          <pre>{compiled}</pre>
+        </details>
+      )}
       <div className="fml-footer">
-        <span role="status">{error || status}</span>
-        <a
-          download="mapping.fml"
-          href={"data:text/plain;charset=utf-8," + encodeURIComponent(value)}
-        >
-          <Download size={14} />
-          Download .fml
-        </a>
+        <span role="status">{expansionError || error || status}</span>
+        {compiled !== undefined && (
+          <a
+            download="mapping.fml"
+            href={
+              "data:text/plain;charset=utf-8," + encodeURIComponent(compiled)
+            }
+          >
+            <Download size={14} />
+            Download .fml
+          </a>
+        )}
       </div>
       {issues.length > 0 && (
         <div className="fml-issues">
