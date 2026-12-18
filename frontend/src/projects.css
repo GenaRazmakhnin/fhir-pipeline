@@ -361,3 +361,15 @@
 .ps-source summary{cursor:pointer;line-height:1.6}
 .ps-source>div{margin-top:8px}
 .ps-source button{color:#5345bd;display:inline-flex;padding:3px;overflow-wrap:anywhere}
+.ps-open-pipeline {
+  margin-left: auto;
+  color: #5546c9;
+  background: white;
+  border: 1px solid #dddfeb;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ps-open-pipeline:hover { background: #f0efff; }
+.ps-project-heading .ps-open-pipeline + .ps-action { margin-left: 0; }

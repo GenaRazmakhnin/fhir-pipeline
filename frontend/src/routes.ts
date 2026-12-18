@@ -76,3 +76,40 @@ export function activityLink(project: string, query: URLSearchParams) {
   if (run && /^\d+$/.test(run)) target.set("run", run);
   return "?" + target;
 }
+
+// Convert saved links (including URLs returned by older MCP servers) at the router boundary.
+export function studioURL(target: string) {
+  if (!target.startsWith("?")) return target;
+  const q = new URLSearchParams(target);
+  const id = q.get("project");
+  let path = "/";
+  if (q.has("settings") || q.has("mcp")) {
+    path = q.has("settings") ? "/settings" : "/settings/mcp";
+    q.delete("settings");
+    q.delete("mcp");
+  } else if (id && /^[\w-]+$/.test(id)) {
+    path = "/projects/" + id;
+    if (q.has("watch")) path += "/pipeline/activity";
+    else if (q.has("editor")) path += "/pipeline";
+    else if (reportTab(q) !== "Overview") path += "/" + reportTab(q).toLowerCase();
+    for (const key of ["project","editor","watch","tab"]) q.delete(key);
+  } else if (q.has("editor") || isSourceView(q) || q.has("coverage")) {
+    path = "/editor";
+    q.delete("editor");
+  }
+  return path + (q.size ? "?" + q : "");
+}
+
+export function studioSearch({pathname, search}: {pathname: string; search: string}) {
+  const [, root, id, tab, sub] = pathname.split("/");
+  if (!root) return search;
+  const q = new URLSearchParams(search);
+  for (const key of ["project","editor","watch","tab","settings","mcp"]) q.delete(key);
+  if (root === "projects" && id) {
+    q.set("project", id);
+    if (tab === "pipeline") q.set(sub === "activity" ? "watch" : "editor", "");
+    else if (tab) q.set("tab", tab);
+  } else if (root === "editor") q.set("editor", "");
+  else if (root === "settings") q.set(id === "mcp" ? "mcp" : "settings", "");
+  return "?" + q;
+}

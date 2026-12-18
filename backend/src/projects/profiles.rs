@@ -276,6 +276,13 @@ impl Studio {
                 "Use one Data contract directly after source or analysis.",
             ));
         }
+        let validate_node = chain
+            .iter()
+            .rev()
+            .find(|n| n["data"]["kind"] == "validate")
+            .and_then(|n| n["id"].as_str())
+            .unwrap_or(&id)
+            .to_owned();
         let node = id.clone();
         let input = path.clone();
         let prepare = move || -> Result<_> {
@@ -326,7 +333,7 @@ impl Studio {
             Ok((policy, result, encoded))
         };
         let (policy, preview, encoded) = spawn_blocking(prepare).await.map_err(internal)??;
-        let mut output = json!({"revision":p.revision,"saved":false,"node":id,"base":{"checked":file["checked"],"errors":file["errors"],"warnings":file["warnings"]},"profiles":preview,"packages":policy["packages"]});
+        let mut output = json!({"revision":p.revision,"saved":false,"node":id,"base":{"findings":file["findings"],"affected":file["affected"],"checked":file["checked"],"errors":file["errors"],"warnings":file["warnings"]},"profiles":preview,"packages":policy["packages"]});
         if !p.save {
             return Ok(output);
         }
@@ -343,9 +350,65 @@ impl Studio {
         let trace = uuid::Uuid::new_v4().to_string();
         let time = chrono::Utc::now().timestamp_millis();
         let mut steps=graph["nodes"].as_array().ok_or_else(missing)?.iter().map(|n|json!({"node":n["id"],"title":n["data"]["label"],"detail":"Draft block","error":false})).collect::<Vec<_>>();
-        steps.push(json!({"node":id,"title":"Check profile rules","detail":format!("{} assignments · {} errors · {} warnings",preview["assignments"],preview["errors"],preview["warnings"]),"error":preview["errors"]!=0}));
-        let frame = json!({"id":trace,"project":p.project,"revision":next,"snapshot":p.snapshot,"file":index,"path":path,"updated":time,"started":time,"state":"passed","assembly":true,"graph":graph,"steps":steps});
-        sqlx::query("INSERT INTO broadcasts(id,project,snapshot,revision,state,updated,frame) VALUES(?,?,?,?,'passed',?,?)").bind(&trace).bind(&p.project).bind(p.snapshot).bind(next).bind(time).bind(frame.to_string()).execute(&mut *tx).await.map_err(internal)?;
+        steps.push(json!({
+            "node":validate_node, "title":"Input · FHIR R4",
+            "detail":format!("{} checked · {} errors · {} warnings",file["checked"],file["errors"],file["warnings"]),
+            "error":file["errors"]!=0
+        }));
+        let mut routes = vec![];
+        for (rule, counts) in policy["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .zip(preview["rules"].as_array().into_iter().flatten())
+        {
+            if rule["enabled"] == false {
+                continue;
+            }
+            let slug = rule["profile"]
+                .as_str()
+                .unwrap_or_default()
+                .rsplit('/')
+                .next()
+                .unwrap_or_default();
+            let title = format!(
+                "{} · {} assigned · {} failed",
+                slug, counts["assigned"], counts["failed"]
+            );
+            steps.push(json!({
+                "node":id,"title":title,
+                "detail":format!("{} matched · {} assigned · {}",counts["matched"],counts["assigned"],rule["expression"].as_str().unwrap_or_default()),
+                "error":counts["failed"]!=0
+            }));
+            routes.push(
+                json!({"profile":slug,"assigned":counts["assigned"],"failed":counts["failed"]}),
+            );
+        }
+        let resources = &preview["resources"];
+        let issues = preview["errors"] != 0 || file["errors"] != 0;
+        let state = if issues
+            || resources["checked"] == 0
+            || resources["unmatched"] != 0
+            || preview["warnings"] != 0
+            || file["warnings"] != 0
+        {
+            "review"
+        } else {
+            "passed"
+        };
+        steps.push(json!({
+            "node":validate_node, "title":"Input validation · R4 + IG",
+            "detail":format!("{} R4 errors · {} profile and routing errors · {} IG warnings",file["errors"],preview["errors"],preview["warnings"]),
+            "error":issues
+        }));
+        let routing = json!({"node":validate_node,"base":output["base"],"resources":resources,
+            "routes":routes,"findings":preview["findings"],"errors":preview["errors"],"warnings":preview["warnings"]});
+        let frame = json!({"id":trace,"project":p.project,"revision":next,"snapshot":p.snapshot,
+            "file":index,"path":path,"updated":time,"started":time,"state":state,
+            "assembly":true,"graph":graph,"steps":steps,"routing":routing});
+        sqlx::query("INSERT INTO broadcasts(id,project,snapshot,revision,state,updated,frame) VALUES(?,?,?,?,?,?,?)")
+            .bind(&trace).bind(&p.project).bind(p.snapshot).bind(next).bind(state)
+            .bind(time).bind(frame.to_string()).execute(&mut *tx).await.map_err(internal)?;
         tx.commit().await.map_err(internal)?;
         output["saved"] = json!(true);
         output["revision"] = json!(next);
@@ -409,6 +472,14 @@ async fn preview_save_and_reuse_pinned_contract() {
     params["save"] = json!(true);
     let saved = s.configure_contract(request(&params)).await.unwrap();
     assert_eq!(saved["revision"], 1);
+    let row = sqlx::query("SELECT state,frame FROM broadcasts WHERE project='p'")
+        .fetch_one(&s.db)
+        .await
+        .unwrap();
+    assert_eq!(row.get::<String, _>("state"), "review");
+    let frame = decode(&row, "frame");
+    assert_eq!(frame["routing"]["resources"]["failed"], 1);
+    assert_eq!(frame["routing"]["node"], "validate");
     assert!(s.configure_contract(request(&params)).await.is_err());
     let inspected = s
         .inspect_contract(Inspect {

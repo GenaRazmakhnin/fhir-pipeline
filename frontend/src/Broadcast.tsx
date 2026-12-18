@@ -1,11 +1,13 @@
+import { ValidationSummary } from "./ValidationSummary";
+import { validationTone, validationBadge, type ValidationSnapshot } from "./validationStatus";
+import { PanelResize } from "./PanelResize";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { Link, useStudioLocation, useStudioNavigate } from "./navigation";
 import { Background, ReactFlow, ViewportPortal } from "@xyflow/react";
 import { Radio, RotateCcw, MousePointer2, Braces, X } from "lucide-react";
 import { library, nodeTypes, type Block, type Pipeline } from "./blocks";
 import { useEditorQuery } from "./EditorRoute";
 import { projectLink, activityLink } from "./routes";
-import { StudioBar } from "./StudioBar";
 import { request } from "./inventory";
 import { LiveMapping, type LiveDraft } from "./LiveMapping";
 import "./broadcast.css";
@@ -24,6 +26,9 @@ export const MatrixFeed = createContext<{ frame?: Frame; online: boolean }>({
 });
 export type Frame = RecordInfo & {
   assembly?: boolean;
+  file?: number;
+  routing?: ValidationSnapshot;
+  outputValidation?: ValidationSnapshot;
   matrix?: import("./validationMatrix").MatrixOutput;
   project: string;
   graph: Pipeline;
@@ -58,8 +63,8 @@ export function AgentActivity({ project }: { project: string }) {
 }
 
 export function useBroadcast() {
-  const { search } = useLocation(),
-    navigate = useNavigate();
+  const { search } = useStudioLocation(),
+    navigate = useStudioNavigate();
   const q = new URLSearchParams(search);
   const project = q.get("project"),
     watch = q.has("watch") && !!project;
@@ -75,7 +80,9 @@ export function useBroadcast() {
     // Release the HTTP/1 connection in background tabs. On return the stream
     // starts with a complete frame, including any steps missed while hidden.
     let events: EventSource | undefined;
+    let retry = 0;
     const sync = () => {
+      clearTimeout(retry);
       events?.close();
       connect(false);
       if (document.hidden) return;
@@ -85,12 +92,19 @@ export function useBroadcast() {
         const data = JSON.parse(e.data) as Frame | null;
         if (data?.project === project) set(data);
       };
-      events.onerror = () => connect(false);
+      const stream = events;
+      events.onerror = () => {
+        if (events !== stream) return;
+        connect(false);
+        stream.close();
+        retry = window.setTimeout(sync, 1800);
+      };
     };
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => {
       document.removeEventListener("visibilitychange", sync);
+      clearTimeout(retry);
       events?.close();
     };
   }, [project, follow]);
@@ -163,7 +177,7 @@ function Broadcast({
     [archived, read] = useState<Frame>(),
     [error, warn] = useState("");
   const root = "projects/" + project + "/broadcasts";
-  const query = new URLSearchParams(useLocation().search);
+  const query = new URLSearchParams(useStudioLocation().search);
   const editor = useEditorQuery();
   const url = activityLink(project, query);
   useEffect(() => {
@@ -256,7 +270,6 @@ function Broadcast({
     progress?.trace === completed && !pending ? progress : undefined;
   return (
     <div className="studio cast">
-      <StudioBar project={{ id: project, name }} active="Pipeline" />
       <div className="cast-bar">
         <Link to={projectLink(project, "Pipeline", query, editor)}>
           ← Back to editor
@@ -278,6 +291,12 @@ function Broadcast({
               v{frame.revision} · Snapshot #{frame.snapshot}
             </small>
           </>
+        )}
+        {(frame?.routing || frame?.outputValidation?.routes.length) && !pending && frame.file != null && (
+          <Link className="minor" to={"?" + new URLSearchParams({
+            project, editor:"", run:String(frame.snapshot), version:String(frame.revision),
+            file:String(frame.file), contractType:""
+          })}>Open profile rules →</Link>
         )}
         {trace && <Link to={url}>Follow live</Link>}
         {!pending && frame?.matrix && frame.draft && (
@@ -454,9 +473,18 @@ function Trace({
       return () => cancelAnimationFrame(raf);
     }
   }, [f.assembly, index]);
+  const report = f.outputValidation ?? (f.routing?.resources ? f.routing : undefined);
+  const showReport = !!report && (index === end || (step.node === report.node && step.title.startsWith("Validation ")));
   const nodes: Block[] = visible.map((node) => {
     const action = trail.find((s) => s.node === node.id);
     const current = node.id === step.node;
+    const validation = node.data.kind === "validate";
+    const snapshot = validation && showReport && report?.node === node.id ? report : undefined;
+    const tone = validation
+      ? (index === end || snapshot) ? validationTone(f.after, snapshot)
+        : action?.error ? "rejected" : "idle"
+      : undefined;
+    const untested = f.assembly && (!action || action.detail === "Draft block" || action.title.startsWith("Add "));
     const result =
       !replay &&
       cursor === null &&
@@ -474,18 +502,21 @@ function Trace({
       data: {
         ...node.data,
         label: library[node.data.kind].title,
+        validationTone: tone,
         live:
+          (snapshot && validationBadge(snapshot).status) ||
+          (validation && (untested || !action) ? "Not run" : "") ||
+          (validation && f.after && index === end ? "Output · " + f.after.errors + " errors" : "") ||
           result ||
           action?.title ||
           (node.data.kind === "server" ? "Manual delivery" : "—"),
       },
-      className: current
-        ? "cast-focus"
-        : action?.error
-        ? "cast-error"
-        : action || result
-        ? "cast-done"
-        : "cast-idle",
+      className: [
+        current ? "cast-focus" : "",
+        action?.error || tone === "rejected" ? "cast-error" :
+        tone === "attention" ? "cast-warning" :
+        tone === "idle" || untested || (!action && !result) || (f.assembly && !snapshot) ? "cast-idle" : "cast-done"
+      ].join(" "),
     };
   });
   const focus = nodes.find((n) => n.id === step.node);
@@ -565,6 +596,7 @@ function Trace({
             </ReactFlow>
           </main>
         </div>
+        <PanelResize panel="activity" />
         <section className={draft ? "cast-trace has-mapping" : "cast-trace"}>
           <div>
             <strong>
@@ -573,7 +605,7 @@ function Trace({
                 : running
                 ? "Running"
                 : f.assembly
-                ? "Graph saved"
+                ? f.state === "review" || f.steps.some(s => s.error) ? "Needs review" : "Graph saved"
                 : f.state === "passed"
                 ? "Passed"
                 : f.state === "review"
@@ -616,6 +648,9 @@ function Trace({
           <section aria-live="polite" key={draft ? "mapping" : "step"}>
             <b>{step.title}</b>
             {index !== proposalIndex && <p>{step.detail}</p>}
+            {showReport && report && (
+              <ValidationSummary result={report} jump={report.output ? undefined : i => jump(end - report.routes.length + i)} />
+            )}
             {draft && <LiveMapping draft={draft} />}
           </section>
           {draft && (
@@ -651,7 +686,7 @@ function Trace({
           <b>
             {visible.length} {visible.length === 1 ? "block" : "blocks"}
           </b>
-          <span>No FML · Source pinned</span>
+          <span>{f.routing ? "Input checked · Output not run" : "Graph only · Not run"}</span>
           <small>Draft v{f.revision} · No delivery</small>
         </div>
       ) : (

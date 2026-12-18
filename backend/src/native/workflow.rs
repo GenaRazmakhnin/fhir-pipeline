@@ -390,6 +390,8 @@ pub async fn run_captured(
                     .await?;
                 let mut report = assess::validate(&data).await?;
                 matrix = t.enabled().then(|| report.live_matrix(&data));
+                let base_errors = report.errors;
+                let mut assigned = policy::Routes::new();
                 let extra = state["profile"].as_str().filter(|s| !s.is_empty());
                 if extra.is_some() || list(&policy["rules"]).iter().any(|r| r["enabled"] == true) {
                     if let Some(url) = extra {
@@ -410,7 +412,7 @@ pub async fn run_captured(
                         },
                         archives,
                     )?;
-                    policy::check(
+                    assigned = policy::check(
                         &mut data,
                         policy,
                         &defs,
@@ -422,7 +424,30 @@ pub async fn run_captured(
                     .await?;
                 }
                 if t.enabled() {
-                    t.frame["after"] = json!({"checked":report.checked,"errors":report.errors,"assignments":report.assignments});
+                    let mut profiles = Vec::new();
+                    for rule in list(&policy["rules"])
+                        .iter()
+                        .filter(|rule| rule["enabled"] == true)
+                    {
+                        let key = text(&rule["id"]);
+                        profiles.push(json!({"profile":rule["profile"],"assigned":assigned.get(key).copied().unwrap_or(0),"failed":report.failed_by_rule.get(key).copied().unwrap_or(0)}));
+                    }
+                    if let Some(url) = extra {
+                        profiles.push(json!({"profile":url,"assigned":assigned.get("validate-block").copied().unwrap_or(0),"failed":report.failed_by_rule.get("validate-block").copied().unwrap_or(0)}));
+                    }
+                    let base = matrix.as_ref().context("Missing validation matrix")?;
+                    let findings = report
+                        .findings
+                        .values()
+                        .filter(|f| {
+                            f.get("profile").is_some()
+                                || !list(&base["findings"]).iter().any(|b| b == *f)
+                        })
+                        .collect::<Vec<_>>();
+                    t.frame["outputValidation"] = json!({"node":id,"output":true,"base":base,
+                        "resources": report.profile_stats(), "routes":profiles, "findings":findings,
+                        "errors":report.errors.saturating_sub(base_errors),"warnings":report.warnings});
+                    t.frame["after"] = json!({"baseErrors":base_errors,"profiles":report.profile_stats(),"checked":report.checked,"errors":report.errors,"assignments":report.assignments});
                     t.step(
                         id,
                         if report.errors == 0 {
@@ -430,7 +455,7 @@ pub async fn run_captured(
                         } else {
                             "Validation issues"
                         },
-                        &format!("{} checked · {} errors", report.checked, report.errors),
+                        &format!("Output · {} checked · {} R4 errors · {} of {} failed IG · {} unmatched · {} total errors", report.checked,base_errors, report.profile_failed, report.profile_checked,report.unmatched,report.errors),
                         report.errors != 0,
                     )
                     .await?;

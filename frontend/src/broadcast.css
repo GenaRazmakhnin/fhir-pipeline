@@ -342,3 +342,18 @@
   color: #5546c9;
   white-space: nowrap;
 }
+.cast-trace section { overflow-wrap:anywhere; }
+.cast .cast-error .card { box-shadow: 0 0 0 3px #d64b4733; }
+.cast .cast-error .card > span:last-of-type { color:#ffafa9; }
+.cast .cast-warning .card { border-color:#ffbf65; }
+.input-validation { margin:12px 0; font-size:12px; line-height:1.5; font-variant-numeric:tabular-nums; }
+.input-validation strong { display:block; margin:8px 0 1px; }
+.input-validation button { padding:5px 0; width:100%; text-align:left; justify-content:space-between; font-size:12px; border-bottom:1px solid #e5e7ef; }
+.input-validation button span { overflow-wrap:anywhere; }
+.input-validation button b { flex:none; color:#526077; }
+.input-validation button b[data-bad=true] { color:#b43940; }
+.input-validation small { color:#64728b; }
+@media(max-width:850px) {
+  .cast-trace:has(.input-validation) { grid-template-rows:auto minmax(0,1fr) 56px; height:48%; }
+  .cast-trace:has(.input-validation) > section { overflow:auto; }
+}

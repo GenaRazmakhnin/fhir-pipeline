@@ -1,10 +1,10 @@
+import { useEditorQuery } from "./EditorRoute";
 import { IntakeOverview } from "./IntakeOverview";
 import { intake, folderOf, isOther } from "./intake";
 import { ErrorMatrix } from "./ErrorMatrix";
 import { SnapshotBoard } from "./CompletenessBoard";
-import { Link, useSearchParams, useNavigate } from "react-router";
+import { Link, useStudioQuery, useStudioNavigate } from "./navigation";
 import { Findings } from "./Findings";
-import { StudioBar } from "./StudioBar";
 import { contractLink, projectLink, reportTab as getTab } from "./routes";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
@@ -73,12 +73,12 @@ function badge(r?: Run) {
     r?.status === "complete"
       ? r.summary?.errors || r.summary?.problems || r.summary?.warnings
         ? "review"
-        : "passed"
+        : "assessed"
       : r?.status ?? "ready";
   return <span className={"ps-badge " + status}>{status}</span>;
 }
 function Create({ close }: { close: () => void }) {
-  const navigate = useNavigate();
+  const navigate = useStudioNavigate();
   const ref = useRef<HTMLDialogElement>(null);
   const [error, fail] = useState(""),
     [busy, set] = useState(false);
@@ -150,8 +150,9 @@ function Create({ close }: { close: () => void }) {
 }
 
 export function Projects() {
-  const navigate = useNavigate();
-  const [query] = useSearchParams();
+  const editor = useEditorQuery();
+  const navigate = useStudioNavigate();
+  const query = useStudioQuery();
   const id = query.get("project"),
     pin = Number(query.get("run")),
     reportTab = getTab(query);
@@ -215,7 +216,6 @@ export function Projects() {
   }
   return (
     <div className="ps">
-      <StudioBar project={p} active={p ? reportTab : "Projects"} />
       <article>
         {(error || actionError) && <p role="alert">{error || actionError}</p>}
         {!data ? (
@@ -309,6 +309,11 @@ export function Projects() {
                 <FolderOpen />
                 {p.folder || "Server root"}
               </span>
+              {reportTab === "Overview" && (
+                <Link className="ps-open-pipeline" to={projectLink(p.id, "Pipeline", query, editor)}>
+                  <Workflow /> Open pipeline
+                </Link>
+              )}
               <button
                 className="ps-action"
                 disabled={busy || (!p.available && !running)}
@@ -349,8 +354,8 @@ export function Projects() {
   );
 }
 function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
-  const [query] = useSearchParams();
-  const navigate = useNavigate();
+  const query = useStudioQuery();
+  const navigate = useStudioNavigate();
   const pin = Number(query.get("run"));
   const tab = getTab(query),
     [focus, inspect] = useState<string>(),
@@ -543,7 +548,7 @@ function Workspace({ project, runs }: { project: Project; runs: Run[] }) {
               />
               <details className="intake-details" key={"details-" + run.id}>
                 <summary>
-                  All findings · {fmt(summary.errors)} errors ·{" "}
+                  Source findings · {fmt(summary.errors)} errors ·{" "}
                   {fmt(summary.warnings)} warnings · {summary.problems}{" "}
                   unchecked
                 </summary>

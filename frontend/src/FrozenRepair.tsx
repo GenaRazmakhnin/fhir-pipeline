@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link } from "./navigation";
 import { ExternalLink, Play, Snowflake, Upload } from "lucide-react";
 import type { Frame } from "./Broadcast";
 import { request } from "./inventory";

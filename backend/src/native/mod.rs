@@ -73,10 +73,10 @@ pub(crate) async fn inspect_policy(
     .await?;
     let rules:Vec<_>=list(&policy["rules"]).iter().map(|r|{
       let id=text(&r["id"]);
-      json!({"id":id,"matched":report.matches.get(id).copied().unwrap_or(0),"assigned":routes.get(id).copied().unwrap_or(0)})
+      json!({"id":id,"matched":report.matches.get(id).copied().unwrap_or(0),"failed":report.failed_by_rule.get(id).copied().unwrap_or(0),"assigned":routes.get(id).copied().unwrap_or(0)})
     }).collect();
     Ok(
-        json!({"rules":rules,"assignments":report.assignments,"errors":report.errors,"warnings":report.warnings,"findingsTruncated":report.findings.len()>50,"findings":report.findings.values().take(50).collect::<Vec<_>>() }),
+        json!({"resources":report.profile_stats(),"rules":rules,"assignments":report.assignments,"errors":report.errors,"warnings":report.warnings,"findingsTruncated":false,"findings":report.findings.values().collect::<Vec<_>>() }),
     )
 }
 
@@ -154,7 +154,33 @@ mod regression {
         )
         .await
         .unwrap();
+        let mut lab = json!({"resourceType":"Observation","status":"final","code":{"coding":[{"system":"http://loinc.org","code":"718-7"}]},"subject":{"reference":"Patient/test"},"effectiveDateTime":"2026-01-01","valueQuantity":{"value":10,"unit":"g/dL"}});
+        let lab_url = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-observation-lab";
+        let contract = json!({"rules":[{"type":"Observation","id":"lab","enabled":true,"expression":"true","group":"specific","profile":lab_url}]});
+        let mut checked = assess::validate(&lab).await.unwrap();
+        assert_eq!(checked.errors, 0);
+        policy::check(
+            &mut lab,
+            &contract,
+            &defs,
+            None,
+            &mut checked,
+            false,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert!(
+            checked
+                .findings
+                .values()
+                .any(|f| f["path"] == "Observation.category" && f["profile"] == lab_url)
+        );
+        assert_eq!(checked.profile_failed, 1);
         assert_eq!(routes["pulse"], 1);
+        assert_eq!(report.profile_checked, 1);
+        assert_eq!(report.profile_failed, 1);
+        assert_eq!(report.failed_by_rule["pulse"], 1);
         assert!(report.errors > 0);
         assert_eq!(
             policy::expand("'@condition(hr)' @condition(hr)", &policy).unwrap(),

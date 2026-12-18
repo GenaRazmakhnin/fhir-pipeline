@@ -1,5 +1,4 @@
-import { Link } from "react-router";
-import { StudioBar } from "./StudioBar";
+import { Link } from "./navigation";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -64,7 +63,6 @@ export function McpSetup() {
   }, []);
   return (
     <div className="ms">
-      <StudioBar active="Settings" />
       <article>
         <div className="ms-row">
           <div>
@@ -184,7 +182,7 @@ export function McpSetup() {
             )}
             <a
               className="primary"
-              href="?profiles&live"
+              href="/editor?profiles&live"
               target="_blank"
               rel="noopener"
             >

@@ -27,6 +27,7 @@ import { propose, transform, validate, inspectIG } from "./engine";
 
 export type Report = Awaited<ReturnType<typeof validate>>;
 export type RecordState = {
+  inputValidation?: import("./validationStatus").ValidationSnapshot;
   policy?: Policy;
   declare?: boolean;
   profiles?: ProfileResult;

@@ -83,3 +83,14 @@ test("Additional profile in Validate cannot be bypassed by contract success", as
   assert.ok(out.profiles.issues.some((i) => i.profiles.includes(profile)));
   assert.equal(out.profiles.baseFailed, 0);
 });
+
+test("Northstar lab passes R4 but fails US Core at Observation.category", async () => {
+  const input = JSON.parse((await readFile(new URL("../../examples/sources/northstar-routing/observations.ndjson", import.meta.url),"utf8")).split("\n")[0]);
+  const profile = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-observation-lab";
+  const base = await validateOutput(input);
+  assert.equal(base.report.valid, true);
+  const checked = await validateOutput(input, {profile, ig: bytes});
+  assert.equal(checked.report.valid, false);
+  assert.equal(checked.profiles.profileFailed, 1);
+  assert.ok(checked.profiles.issues.some(i=>i.path==="Observation.category" && i.profiles.includes(profile)));
+});

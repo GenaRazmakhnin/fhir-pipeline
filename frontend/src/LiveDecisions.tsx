@@ -299,7 +299,7 @@ export function LiveDecisions(props: Props) {
         <Radio size={16} />
         <strong>Live MCP</strong>
         <a
-          href="?mcp"
+          href="/settings/mcp"
           target="_blank"
           rel="noopener"
           style={{ textDecoration: "underline" }}

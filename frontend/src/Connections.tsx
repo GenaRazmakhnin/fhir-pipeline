@@ -1,5 +1,4 @@
-import { Link, useSearchParams } from "react-router";
-import { StudioBar } from "./StudioBar";
+import { Link, useStudioQuery, useStudioNavigate } from "./navigation";
 import { useState, useEffect } from "react";
 import { request } from "./inventory";
 import { Server } from "lucide-react";
@@ -22,7 +21,7 @@ const secrets: Record<string, string[]> = {
 };
 const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
 export const addServerURL = local
-  ? "?settings&add"
+  ? "/settings?add"
   : "http://127.0.0.1:5173/?settings&add";
 type Action =
   | { kind: "add" }
@@ -309,13 +308,14 @@ function Target({
   );
 }
 export function Connections() {
-  const [query, setQuery] = useSearchParams();
+  const query = useStudioQuery();
+  const navigate = useStudioNavigate();
   const [editing, setEditing] = useState<Action>();
   const action: Action | undefined =
     local && query.has("add") ? { kind: "add" } : editing;
   function manage(next?: Action) {
     setEditing(next);
-    if (query.has("add")) setQuery("settings", { replace: true });
+    if (query.has("add")) navigate("?settings", { replace: true });
   }
   const [storage, showStorage] = useState<{
     projects: number;
@@ -348,7 +348,6 @@ export function Connections() {
   }, []);
   return (
     <div className="ms">
-      <StudioBar active="Settings" />
       <article>
         <div className="connection-heading">
           <h1>FHIR servers</h1>

@@ -73,11 +73,11 @@ export function inventory(input: unknown) {
   };
 }
 
-export async function request(path: string, body?: unknown) {
+export async function request(path: string, body?: unknown, signal?: AbortSignal) {
   const response = await fetch(
     "/api/" + path,
     body === undefined
-      ? {}
+      ? {signal}
       : {
           method: "POST",
           headers: { "Content-Type": "application/json" },

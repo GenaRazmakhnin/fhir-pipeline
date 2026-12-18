@@ -146,13 +146,23 @@ pub struct Report {
     pub errors: usize,
     pub warnings: usize,
     pub assignments: usize,
+    pub profile_checked: usize,
+    pub profile_failed: usize,
+    pub unmatched: usize,
+    pub conflicts: usize,
+    pub failed_by_rule: HashMap<String, usize>,
     pub matches: HashMap<String, usize>,
     affected: HashSet<String>,
-    pub(super) findings: BTreeMap<(String, String, String), Value>,
+    pub(super) findings: BTreeMap<(String, String, String, String), Value>,
     groups: Vec<Value>,
     shapes: Vec<Value>,
 }
 impl Report {
+    pub fn profile_stats(&self) -> Value {
+        json!({"checked":self.profile_checked,"failed":self.profile_failed,
+               "unmatched":self.unmatched,"conflicts":self.conflicts})
+    }
+
     // Compare the same base checks as a directory assessment. IG decisions
     // remain separate, and no record or individual identifier is broadcast.
     pub fn live_matrix(&self, data: &Value) -> Value {
@@ -168,6 +178,17 @@ impl Report {
     }
 
     pub fn finding(&mut self, error: bool, path: &str, n: usize, msg: &str, hint: &str) {
+        self.record(error, path, n, msg, hint, "");
+    }
+    pub fn record(
+        &mut self,
+        error: bool,
+        path: &str,
+        n: usize,
+        msg: &str,
+        hint: &str,
+        profile: &str,
+    ) {
         if n == 0 {
             return;
         }
@@ -179,10 +200,13 @@ impl Report {
         let severity = if error { "error" } else { "warning" };
         let entry = self
             .findings
-            .entry((severity.into(), path.into(), msg.into()))
+            .entry((severity.into(), path.into(), msg.into(), profile.into()))
             .or_insert_with(
                 || json!({"path":path,"severity":severity,"message":msg,"hint":hint,"count":0}),
             );
+        if !profile.is_empty() {
+            entry["profile"] = json!(profile);
+        }
         entry["count"] = json!(entry["count"].as_u64().unwrap() + n as u64);
     }
     fn profile(&mut self, prefix: &str, items: &[Value]) {

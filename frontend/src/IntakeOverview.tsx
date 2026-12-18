@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link } from "./navigation";
 import { ChevronRight, Folder } from "lucide-react";
 import type { intake } from "./intake";
 import "./intake.css";
@@ -30,6 +30,7 @@ export function IntakeOverview({
           <span>
             {tasks.length ? fmt(tasks.length) + " to review" : "No findings"}
           </span>
+          <span>{checked ? "Source · Base R4 only · No IG profiles" : "Source · Structure only"}</span>
         </div>
         <div className="intake-bar" aria-hidden>
           {kinds.map(([kind, n]) => (
@@ -69,7 +70,7 @@ export function IntakeOverview({
                 className="intake-status"
                 data-tone={f.review ? "review" : "clean"}
               >
-                {f.review ? f.review + " to review" : "Clear"}
+                {f.review ? f.review + " to review" : "Scanned"}
               </span>
               <ChevronRight />
             </Link>

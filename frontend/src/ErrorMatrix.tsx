@@ -1,6 +1,6 @@
 import { ValidationReview } from "./ValidationReview";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useStudioQuery } from "./navigation";
 import { FrozenRepair } from "./FrozenRepair";
 import { MatrixFeed } from "./Broadcast";
 import { LiveMapping } from "./LiveMapping";
@@ -61,7 +61,7 @@ function Explorer({
     const i = files?.findIndex((f) => f.path === initial) ?? -1;
     return i >= 0 ? String(i) : "";
   });
-  const [queryParams] = useSearchParams();
+  const queryParams = useStudioQuery();
   const { frame: feed, online } = useContext(MatrixFeed);
   const frame =
     feed &&

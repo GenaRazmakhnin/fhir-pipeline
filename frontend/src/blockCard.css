@@ -93,3 +93,11 @@
   height: 100%;
   background: #abc9fa;
 }
+.stage .card.validate[data-verdict="rejected"] { border-color:#ff857c; box-shadow:0 0 0 2px #fc6b6322; }
+.card.validate[data-verdict="rejected"] .glyph { background:#ffe3e0; color:#ac2925; }
+.card.validate[data-verdict="attention"] .glyph { background:#fff0ce; color:#895609; }
+.card.validate[data-verdict="finished"] .glyph { background:#daf7ef; color:#078b70; }
+.validation-findings > div { display:grid; gap:3px; margin:8px 0; padding:7px 10px; border-left:3px solid #d99538; background:#fff9ed; font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.validation-findings > [data-severity=error] { border-color:#d24943; background:#fff4f3; }
+.validation-findings > div > strong { color:#93352e; margin:0; }
+.validation-findings > div > small { color:#646c7d; font-size:11px; }

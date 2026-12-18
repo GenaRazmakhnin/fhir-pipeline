@@ -95,3 +95,27 @@ test("agent activity runs inside Pipeline and returns to the exact draft", async
     editorRoute("?project=p&editor")
   );
 });
+
+test("path navigation preserves old MCP contract, history and file links", async () => {
+  const { studioURL, studioSearch } = await import("../src/routes.ts");
+  for (const [link, path] of [
+    ["?project=p&editor&file=0&run=8&contractType=&version=7", "/projects/p/pipeline"],
+    ["?project=p&watch&trace=abc", "/projects/p/pipeline/activity"],
+    ["?project=p&tab=files&folder=a%2Fb", "/projects/p/files"],
+    ["?mcp", "/settings/mcp"],
+    ["?settings&add", "/settings"],
+  ]) {
+    const url = new URL(studioURL(link), "http://localhost");
+    assert.equal(url.pathname, path);
+    assert.deepEqual(Object.fromEntries(new URLSearchParams(studioSearch(url))),Object.fromEntries(new URLSearchParams(link)));
+  }
+});
+
+test("Validate cannot become green after a successful completeness step", async () => {
+  const {validationTone} = await import("../src/validationStatus.ts");
+  assert.equal(validationTone(undefined), "idle");
+  assert.equal(validationTone({errors:210}), "rejected");
+  const snapshot = {base:{errors:0,checked:42},resources:{checked:40,failed:1},routes:[{}],errors:1};
+  assert.equal(validationTone({errors:0},snapshot),"rejected");
+  assert.equal(validationTone({errors:0}),"finished");
+});

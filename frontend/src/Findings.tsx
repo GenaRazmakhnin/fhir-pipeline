@@ -1,4 +1,4 @@
-import { Link } from "react-router";
+import { Link } from "./navigation";
 import { useEditorQuery } from "./EditorRoute";
 import { reviewKey } from "./reviewKey";
 import { request } from "./inventory";

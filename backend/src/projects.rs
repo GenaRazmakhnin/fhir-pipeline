@@ -412,10 +412,14 @@ async fn workflow(
     Path(id): Path<String>,
     axum::extract::Query(v): axum::extract::Query<Version>,
 ) -> Result {
-    let r=sqlx::query("SELECT revision,graph,settings,frozen,(SELECT max(revision) FROM workflows WHERE project=?) AS head FROM workflows WHERE project=? AND (? IS NULL OR revision=?) ORDER BY revision DESC LIMIT 1").bind(&id).bind(id).bind(v.revision).bind(v.revision).fetch_optional(&s.db).await.map_err(internal)?;
+    let r=sqlx::query("SELECT revision,graph,settings,frozen,
+    (SELECT json_object('snapshot',b.snapshot,'file',json_extract(b.frame,'$.file'),'routing',json_extract(b.frame,'$.routing'))
+      FROM broadcasts b WHERE b.project=workflows.project AND b.revision=workflows.revision
+      AND json_extract(b.frame,'$.routing.resources') IS NOT NULL ORDER BY b.seq DESC LIMIT 1) AS validation,
+    (SELECT max(revision) FROM workflows WHERE project=?) AS head FROM workflows WHERE project=? AND (? IS NULL OR revision=?) ORDER BY revision DESC LIMIT 1").bind(&id).bind(id).bind(v.revision).bind(v.revision).fetch_optional(&s.db).await.map_err(internal)?;
     if let Some(row) = r {
         Ok(Json(
-            json!({"revision":row.get::<i64,_>("revision"),"head":row.get::<i64,_>("head"),"graph":decode(&row,"graph"),"settings":row.get::<String,_>("settings"),"frozen":row.get::<bool,_>("frozen")}),
+            json!({"validation":row.get::<Option<String>,_>("validation").and_then(|s|serde_json::from_str::<Value>(&s).ok()),"revision":row.get::<i64,_>("revision"),"head":row.get::<i64,_>("head"),"graph":decode(&row,"graph"),"settings":row.get::<String,_>("settings"),"frozen":row.get::<bool,_>("frozen")}),
         ))
     } else if v.revision.is_some() {
         Err(missing())

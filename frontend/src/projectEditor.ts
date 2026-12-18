@@ -6,16 +6,20 @@ import { readFrozen } from "./frozen";
 import type { Assessment } from "./assessment";
 import type { RecordState } from "./runtime";
 
-export async function openProject(id: string, q: URLSearchParams) {
+export async function openProject(
+  id: string, q: URLSearchParams, signal: AbortSignal,
+  preview: (graph: Pipeline) => void
+) {
   if (!/^[a-f0-9]{32}$/.test(id)) throw Error("Invalid project ID");
   const path = "projects/" + id;
   const version = q.has("version")
     ? "?revision=" + Number(q.get("version"))
     : "";
+  const getJSON = (url:string) => request(url, undefined, signal);
   const [index, stored, history] = await Promise.all([
-    request("projects"),
-    request(path + "/workflow" + version),
-    request(path + "/runs"),
+    getJSON("projects"),
+    getJSON(path + "/workflow" + version),
+    getJSON(path + "/runs"),
   ]);
   const project = index.projects.find((p: { id: string }) => p.id === id);
   if (!project) throw Error("Unknown project");
@@ -24,10 +28,6 @@ export async function openProject(id: string, q: URLSearchParams) {
       r.status === "complete" &&
       (!q.has("run") || r.id === Number(q.get("run")))
   );
-  const snapshot = run ? await request(path + "/runs/" + run.id) : null;
-  const report: Assessment | undefined = snapshot?.report
-    ? { ...snapshot.report, time: run.ended }
-    : undefined;
   const graph: Pipeline = stored?.graph ?? starter();
   const wantsContract = q.has("contractType");
   if (!stored) {
@@ -47,17 +47,30 @@ export async function openProject(id: string, q: URLSearchParams) {
     typeof graph.title !== "string"
   )
     throw Error("Invalid graph");
-  const settings: Record<string, RecordState> = stored
-    ? await readFrozen(graph, stored.settings)
-    : {};
+  signal.throwIfAborted();
+  preview(graph);
+  const [settings, snapshot] = await Promise.all([
+    stored ? readFrozen(graph, stored.settings) : Promise.resolve<Record<string, RecordState>>({}),
+    run ? getJSON(path + "/runs/" + run.id) : Promise.resolve(null),
+  ]);
+  signal.throwIfAborted();
+  const report: Assessment | undefined = snapshot?.report
+    ? { ...snapshot.report, time: run.ended }
+    : undefined;
   const files = report?.files ?? [];
-  async function read(index: number) {
+  const checked = stored?.validation;
+  if (checked && checked.snapshot === run?.id &&
+      (!q.has("file") || checked.file === Number(q.get("file"))) &&
+      graph.nodes.some(n => n.id === checked.routing.node && n.data.kind === "validate")) {
+    settings[checked.routing.node].inputValidation = checked.routing;
+  }
+  async function read(index: number, abort?: AbortSignal) {
     const file = files[index];
     if (!file || file.problem || !project.available || !run)
       throw Error("Source unavailable. Run analysis from the project first.");
     const response = await fetch(
       "/api/" + path + "/runs/" + run.id + "/files/" + index,
-      { cache: "no-store" }
+      { cache: "no-store", signal: abort }
     );
     if (!response.ok)
       throw Error(
@@ -100,7 +113,7 @@ export async function openProject(id: string, q: URLSearchParams) {
   let selectedSource: string | undefined;
   if (q.has("file")) {
     const index = Number(q.get("file"));
-    const input = await read(index);
+    const input = await read(index, signal);
     const file = files[index];
     const node = sourceForFile(graph, file.path);
     if (!node)

@@ -147,6 +147,11 @@ pub async fn check(
         collect(data, &mut stack);
         report.assignments = 0;
         report.matches.clear();
+        report.failed_by_rule.clear();
+        report.profile_checked = 0;
+        report.profile_failed = 0;
+        report.unmatched = 0;
+        report.conflicts = 0;
         while let Some(r) = stack.pop() {
             let kind = text(&r["resourceType"]).to_owned();
             let applicable: Vec<_> = rules.iter().filter(|rule| rule["type"] == kind).collect();
@@ -172,6 +177,7 @@ pub async fn check(
                     }
                 }
                 if hits.is_empty() {
+                    report.unmatched += 1;
                     report.finding(
                         policy["strict"] == true,
                         &kind,
@@ -180,6 +186,7 @@ pub async fn check(
                         "Review the decision table.",
                     )
                 } else if mode == "unique" && hits.len() > 1 {
+                    report.conflicts += 1;
                     report.finding(
                         true,
                         &kind,
@@ -194,68 +201,79 @@ pub async fn check(
                     common.extend(hits)
                 }
                 let mut urls = std::collections::BTreeSet::new();
-                for rule in common {
+                for rule in &common {
                     *routes.entry(text(&rule["id"]).into()).or_default() += 1;
                     urls.insert(text(&rule["profile"]));
                 }
+                report.profile_checked += usize::from(!urls.is_empty());
+                let initial_errors = report.errors;
                 for &url in &urls {
+                    let prior_errors = report.errors;
                     report.assignments += 1;
                     let validation = ctx
                         .validator
                         .validate(r, vec![kind.clone(), url.into()])
                         .await;
-                    for issue in validation.errors {
+                    for (error, issue) in validation.errors.into_iter().map(|i| (true, i)).chain(
+                        validation
+                            .warnings
+                            .into_iter()
+                            .map(|i| (i.error_type == "FS1002", i)),
+                    ) {
+                        // Keep schema paths and error codes, never the validator's raw message or values.
+                        let field = |s: &str| {
+                            s.starts_with(|c: char| c.is_ascii_alphabetic())
+                                && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                        };
+                        let mut path = kind.clone();
+                        for part in issue.path.iter().filter_map(Value::as_str) {
+                            let name = part.split('[').next().unwrap_or_default();
+                            if name != kind && field(name) {
+                                path.push('.');
+                                path.push_str(name);
+                            }
+                        }
                         let missing = issue
                             .message
                             .as_deref()
                             .and_then(|m| m.strip_prefix("Required element '"))
                             .and_then(|s| s.split_once("' is missing"))
-                            .map(|(field, _)| field)
-                            .filter(|field| {
-                                field
-                                    .bytes()
-                                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                            });
-                        if let Some(field) = missing {
-                            let mut path = kind.clone();
-                            for part in issue.path.iter().filter_map(Value::as_str) {
-                                if part != kind
-                                    && part.starts_with(|c: char| c.is_ascii_alphabetic())
-                                    && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                                {
-                                    path.push('.');
-                                    path.push_str(part);
-                                }
-                            }
+                            .map(|(k, _)| k)
+                            .filter(|k| field(k));
+                        let (message, hint) = if let Some(name) = missing {
                             path.push('.');
-                            path.push_str(field);
-                            report.finding(
-                                true,
-                                &path,
-                                1,
+                            path.push_str(name);
+                            (
                                 "Required field is missing",
-                                "Review the assigned profile.",
-                            );
+                                "Check the profile minimum cardinality and source data.",
+                            )
+                        } else if issue.expected.as_ref().is_some_and(|t| t == "date") {
+                            ("Invalid FHIR date", "Check the source format.")
+                        } else if issue.error_type == "FS1014" {
+                            (
+                                "Profile value constraint failed",
+                                "Check the fixed value or coding.",
+                            )
                         } else {
-                            report.finding(
-                                true,
-                                &kind,
-                                1,
-                                "Profile validation failed",
-                                "Review the assigned profile.",
-                            );
+                            (
+                                issue.error_type.as_str(),
+                                "Check profile constraints and dependencies.",
+                            )
+                        };
+                        report.record(error, &path, 1, message, hint, url);
+                    }
+                    if report.errors > prior_errors {
+                        for rule in &common {
+                            if rule["profile"] == url {
+                                *report
+                                    .failed_by_rule
+                                    .entry(text(&rule["id"]).into())
+                                    .or_default() += 1;
+                            }
                         }
                     }
-                    for warning in validation.warnings {
-                        report.finding(
-                            warning.error_type == "FS1002",
-                            &kind,
-                            1,
-                            &warning.error_type,
-                            "Check profile dependencies.",
-                        )
-                    }
                 }
+                report.profile_failed += usize::from(report.errors > initial_errors);
                 if declare && pass == 0 && !urls.is_empty() {
                     ensure!(r["meta"].is_null() || r["meta"].is_object());
                     if r["meta"]["profile"].is_null() {

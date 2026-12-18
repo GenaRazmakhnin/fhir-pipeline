@@ -1,3 +1,4 @@
+import { ValidationSummary, ProfileFindings } from "./ValidationSummary";
 import { ErrorMatrix } from "./ErrorMatrix";
 import { addServerURL, type Connection } from "./Connections";
 import { ProfileSummary } from "./ProfileSummary";
@@ -320,6 +321,7 @@ function Review({
 }
 
 function Findings({ report, previous }: { report: Report; previous?: Report }) {
+  const [limit, showMore] = useState(100);
   const errors = report.issues.filter((i) => i.severity === "error").length;
   return (
     <>
@@ -337,7 +339,7 @@ function Findings({ report, previous }: { report: Report; previous?: Report }) {
           </div>
         )}
       </div>
-      {report.issues.slice(0, 100).map((i, index) => (
+      {report.issues.slice(0, limit).map((i, index) => (
         <div className="issue" key={index}>
           <code>
             {i.severity} · {i.path}
@@ -346,8 +348,8 @@ function Findings({ report, previous }: { report: Report; previous?: Report }) {
           {i.hint}
         </div>
       ))}
-      {report.issues.length > 100 && (
-        <p>Showing first 100 issues. Download for all.</p>
+      {report.issues.length > limit && (
+        <button onClick={() => showMore(limit + 100)}>More issues · {report.issues.length - limit} remaining</button>
       )}
       <Download value={report} name="conformance.json" />
     </>
@@ -401,7 +403,7 @@ function Server({ rt, node }: Props) {
       {server?.locked && <p role="alert">Set Basic credentials in Settings on the API host.</p>}
       <div className="ms-row">
         <a className="minor" href={addServerURL} target="_blank" rel="noopener noreferrer">+ Add FHIR server ↗</a>
-        <a href="?settings" target="_blank" rel="noopener">Manage servers ↗</a>
+        <a href="/settings" target="_blank" rel="noopener">Manage servers ↗</a>
       </div>
       <p>
         A collection Bundle is sent as one resource. Remote checks send the
@@ -910,6 +912,12 @@ export function Inspector(
         )}
         {kind === "validate" && (
           <>
+            {r.report && r.profiles && <ProfileFindings issues={r.profiles.issues}/>}
+            {!r.report && r.inputValidation && <ValidationSummary result={r.inputValidation}/>}
+            {!r.report && !r.inputValidation && <p>{rt.busy === id ? "Validating…" : "Validation has not run yet."}</p>}
+            {!active && !r.profile && (pkg?.ig || !!contractRecord?.policy?.packages.length) && (
+              <p className="bad">R4 only. The IG is loaded but no profile is selected. Enable a contract rule or choose a profile below.</p>
+            )}
             {r.report && (
               <ErrorMatrix
                 report={r.report}

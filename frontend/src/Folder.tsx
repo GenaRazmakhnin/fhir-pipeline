@@ -436,7 +436,7 @@ export function Folder({
       )}
       <h3>{pinned ?? "Directory assessment"}</h3>
       {!pinned && !rt.scan.folder && (
-        <a className="minor" href="?profiles" target="_blank" rel="noopener">
+        <a className="minor" href="/editor?profiles" target="_blank" rel="noopener">
           Explore Observation profiles ↗
         </a>
       )}

@@ -1,3 +1,4 @@
+import { PanelResize } from "./PanelResize";
 import { SourceBranches } from "./SourceBranches";
 import {
   addBranches,
@@ -7,17 +8,16 @@ import {
   sourcesOf,
 } from "./branches";
 import { AgentActivity, MatrixFeed, useBroadcast } from "./Broadcast";
-import { Link, useLocation, useBlocker } from "react-router";
+import { useBlocker, useLocation, Navigate, Outlet } from "react-router";
+import { StudioBar } from "./StudioBar";
+import { studioURL, studioSearch, reportTab } from "./routes";
+import { Link, useStudioLocation } from "./navigation";
 import { EditorRoute, useEditorQuery } from "./EditorRoute";
 import { editorRoute, isSourceView } from "./routes";
 import { Review } from "./Findings";
-import { StudioBar } from "./StudioBar";
-import { Connections } from "./Connections";
-import { Projects } from "./Projects";
 import { openProject, type OpenProject } from "./projectEditor";
 import { serializeFrozen } from "./frozen";
 import { request } from "./inventory";
-import { McpSetup } from "./McpSetup";
 import { FrozenControls } from "./FrozenControls";
 import { Builder, Execution } from "./Workflow";
 import { Snowflake, PencilLine, Ellipsis } from "lucide-react";
@@ -199,7 +199,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
   const params = useEditorQuery();
   const profiles = params.has("profiles"),
     sources = isSourceView(params);
-  const route = useLocation();
+  const route = useStudioLocation();
   const foreground = editorRoute(route.search) !== null;
   const [graph, set] = useState(
     () => workspace?.graph ?? load(profiles, sources)
@@ -298,7 +298,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
     return true;
   }
   const blocker = useBlocker(({ nextLocation }) => {
-    const next = editorRoute(nextLocation.search);
+    const next = editorRoute(studioSearch(nextLocation));
     return !!next && next !== "?" + params && (saving || unsaved());
   });
   useEffect(() => {
@@ -471,10 +471,6 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
 
   return (
     <div className="studio">
-      <StudioBar
-        project={workspace}
-        active={workspace ? "Pipeline" : "Editor"}
-      />
       <header className={workspace ? "project-tools" : undefined}>
         {!workspace && (
           <>
@@ -579,7 +575,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
         {!workspace && !profiles && (
           <div className="demo-links">
             <a
-              href="?profiles&live&compare"
+              href="/editor?profiles&live&compare"
               target="_blank"
               rel="noopener"
               className="minor"
@@ -591,7 +587,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
         {workspace ? null : sources ? (
           <Link to="?editor">Editor</Link>
         ) : (
-          <a href="?sources" target="_blank" rel="noopener">
+          <a href="/editor?sources" target="_blank" rel="noopener">
             Sources
           </a>
         )}
@@ -777,7 +773,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
       )}
       <div className="workspace">
         {open && !locked && !active && !rt.loop.session && (
-          <Palette add={add} close={() => show(false)} />
+          <><Palette add={add} close={() => show(false)} /><PanelResize panel="library" /></>
         )}
         <div className={roots.length > 1 ? "stage multi-stage" : "stage"}>
           <main
@@ -892,6 +888,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
           </main>
           <Execution rt={rt} go={selectNode} />
         </div>
+        {active && <PanelResize panel="inspector" />}
         {active && (
           <Inspector
             key={active.id}
@@ -925,35 +922,61 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
 
 function ProjectEditor({ id }: { id: string }) {
   const params = useEditorQuery();
-  const [loaded, load] = useState<OpenProject>(),
-    [error, fail] = useState("");
+  const [loaded, load] = useState<OpenProject>();
+  const [layout, preview] = useState<Pipeline>();
+  const [attempt, retry] = useState(0);
+  const [error, fail] = useState("");
   useEffect(() => {
-    let stop = false;
-    openProject(id, params)
-      .then((w) => {
-        if (!stop) load(w);
-      })
-      .catch((e) => {
-        if (!stop) fail(e.message);
-      });
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      fail("Pipeline took too long to open. Check the API connection.");
+    }, 30000);
+    fail("");
+    openProject(id, params, signal, preview)
+      .then(w => { if (!signal.aborted) load(w); })
+      .catch(e => { if (!signal.aborted) fail(e.message || "Cannot open pipeline."); })
+      .finally(() => clearTimeout(timer));
     return () => {
-      stop = true;
+      controller.abort();
+      clearTimeout(timer);
     };
-  }, [id, params]);
-  return loaded ? (
-    <Studio workspace={loaded} />
-  ) : (
-    <div className="ps">
-      <article>
-        {error || "Loading project…"}
-        <Link to={"?project=" + encodeURIComponent(id)}>Back to project</Link>
-      </article>
+  }, [id, params, attempt]);
+  if (loaded) return <Studio workspace={loaded} />;
+  return (
+    <div className="studio opening">
+      <header className="project-tools">
+        <span role={error ? "alert" : "status"}>
+          {error || (layout ? "Restoring rules and assessment…" : "Opening pipeline…")}
+        </span>
+        {error && <button className="minor" onClick={() => retry(n => n + 1)}>Retry</button>}
+        <Link to={"/projects/" + id}>Overview</Link>
+      </header>
+      <div className="workspace" aria-busy={!error}>
+        <div className="stage">
+          <main inert>
+            {layout ? (
+              <ReactFlowProvider>
+                <ReactFlow nodes={layout.nodes} edges={layout.edges} nodeTypes={nodeTypes}
+                  nodesDraggable={false} elementsSelectable={false} nodesConnectable={false}
+                  fitView fitViewOptions={fit} minZoom={0.12}>
+                  <Background color="#38394d" gap={20} />
+                </ReactFlow>
+              </ReactFlowProvider>
+            ) : (
+              <div className="opening-placeholders" aria-hidden="true"><i/><i/><i/></div>
+            )}
+          </main>
+        </div>
+      </div>
     </div>
   );
 }
 export default function App() {
+  const location = useLocation();
   const { live, frame, online } = useBroadcast();
-  const { search } = useLocation();
+  const { search } = useStudioLocation();
   const query = new URLSearchParams(search);
   const current = editorRoute(search);
   const [last, remember] = useState(current);
@@ -978,8 +1001,17 @@ export default function App() {
     ))
       popup.hidePopover();
   }, [current]);
+  const project = query.get("project");
+  const legacy = location.pathname === "/" && location.search && studioURL(location.search);
+  if (legacy && legacy !== "/" + location.search)
+    return <Navigate replace to={legacy + location.hash} state={location.state} />;
   return (
     <EditorRoute.Provider value={params}>
+      <StudioBar id={project} active={
+        project ? (current || live ? "Pipeline" : reportTab(query)) :
+        current ? "Editor" : query.has("settings") || query.has("mcp") ? "Settings" : "Projects"
+      } />
+      <div className="studio-content">
       {editor && (
         <div
           ref={container}
@@ -994,18 +1026,10 @@ export default function App() {
           </ReactFlowProvider>
         </div>
       )}
-      {live}
-      {!current &&
-        !live &&
-        (query.has("settings") ? (
-          <Connections />
-        ) : query.has("mcp") ? (
-          <McpSetup />
-        ) : (
-          <MatrixFeed.Provider value={{ frame, online }}>
-            <Projects key={query.get("project")} />
-          </MatrixFeed.Provider>
-        ))}
+      <MatrixFeed.Provider value={{ frame, online }}>
+        <Outlet key={project} context={live} />
+      </MatrixFeed.Provider>
+      </div>
     </EditorRoute.Provider>
   );
 }

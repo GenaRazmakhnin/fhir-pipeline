@@ -1,3 +1,4 @@
+import { validationBadge } from "./validationStatus";
 import { createContext, useContext, memo } from "react";
 import "./blockCard.css";
 import { completeness, mergeGroups } from "./completeness";
@@ -20,7 +21,7 @@ import {
   FileJson,
   Package,
   Braces,
-  ShieldCheck,
+  ShieldCheck, Shield, ShieldAlert,
   FileOutput,
 } from "lucide-react";
 
@@ -70,7 +71,7 @@ export const library = {
   validate: {
     title: "Validate",
     group: "Processing",
-    icon: ShieldCheck,
+    icon: Shield,
     detail: "Profile check",
   },
   server: {
@@ -95,6 +96,7 @@ export type Block = Node<
     label: string;
     folded?: boolean;
     live?: string;
+    validationTone?: string;
     sourcePath?: string;
   },
   "block"
@@ -152,8 +154,9 @@ export function starter(): Pipeline {
   };
 }
 
-export function Glyph({ kind }: { kind: Kind }) {
-  const Icon = library[kind].icon;
+export function Glyph({ kind, tone }: { kind: Kind; tone?: string }) {
+  const Icon = kind !== "validate" ? library[kind].icon :
+    tone === "finished" ? ShieldCheck : tone === "rejected" || tone === "attention" ? ShieldAlert : Shield;
   return (
     <span className={"glyph " + kind}>
       <Icon size={21} strokeWidth={1.9} />
@@ -388,8 +391,8 @@ function blockInfo(
       if (r?.ig)
         return {
           detail: r.ig.name + " " + r.ig.version,
-          status: count(r.ig.profiles.length, "profile"),
-          tone: "finished",
+          status: count(r.ig.profiles.length, "profile") + " loaded",
+          tone: "idle",
         };
       break;
     case "mask":
@@ -408,6 +411,21 @@ function blockInfo(
       };
     case "validate": {
       const report = draft ?? r?.report;
+      const contract = rt.ancestors(id).find(n => n.data.kind === "contract");
+      const policy = contract && rt.records[contract.id]?.policy;
+      const active = policy?.rules.some(rule => rule.enabled);
+      const unusedIG = !active && !r?.profile && !!(rt.context(id)?.ig || policy?.packages.length);
+      if (!report && r?.inputValidation) return validationBadge(r.inputValidation);
+      if (!draft && report && r?.profiles) {
+        const checks = r.profiles;
+        const errors = checks.issues.reduce((n,i) => n + (i.severity === "error" ? i.count : 0),0);
+        const failed = !report.valid || !checks.valid || errors > 0;
+        return {
+          detail: "Output · R4 " + checks.baseFailed + "/" + checks.checked + " failed",
+          status: failed ? (errors ? errors + " errors · Details" : "Failed · Details") : checks.assignments ? checks.assignments + " IG checks" : "IG not checked",
+          tone: failed ? "rejected" : !checks.assignments || checks.unmatched || report.issues.length ? "attention" : "finished"
+        };
+      }
       if (report) {
         const errors = report.issues.filter(
           (i) => i.severity === "error",
@@ -424,19 +442,22 @@ function blockInfo(
             (draft ? "Draft · " : "") +
             (errors
               ? count(errors, "error")
+              : unusedIG
+              ? "R4 only · IG not applied"
               : warnings
               ? count(warnings, "warning")
               : "Passed"),
-          tone: !report.valid
+          tone: !report.valid || errors
             ? "rejected"
-            : warnings
+            : warnings || unusedIG
             ? "attention"
             : "finished",
         };
       }
       return {
         ...pending,
-        detail: r?.profile ? "R4 + profile" : "R4 validation",
+        status: "Not run",
+        detail: r?.profile || active ? "R4 + profiles" : unusedIG ? "R4 only · IG not applied" : "R4 validation",
       };
     }
     case "transform": {
@@ -495,7 +516,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
     rt && data.live === undefined
       ? blockInfo(rt, id, kind, preview, failedMap)
       : null;
-  const tone = running ? "executing" : info?.tone;
+  const tone = running ? "executing" : info?.tone ?? data.validationTone;
   const status = running
     ? (session?.running && session.steps.at(-1)?.title) || "Running…"
     : info?.status;
@@ -505,6 +526,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
     kind === "contract" || kind === "transform" || kind === "validate";
   return (
     <div
+      data-verdict={kind === "validate" ? tone : undefined}
       className={"card " + kind + (info ? " block-card " + tone : "")}
       onDragOver={(e) => {
         if (kind === "input" && e.dataTransfer.types.includes("Files")) {
@@ -560,7 +582,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
       {info ? (
         <>
           <div className="block-heading">
-            <Glyph kind={kind} />
+            <Glyph kind={kind} tone={tone} />
             <strong title={label}>{label}</strong>
           </div>
           <div
@@ -576,7 +598,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
         </>
       ) : (
         <>
-          <Glyph kind={kind} />
+          <Glyph kind={kind} tone={tone} />
           <strong title={label}>{label}</strong>
           <span>{data.live ?? library[kind].detail}</span>
         </>

@@ -1,4 +1,6 @@
-import { Link, useSearchParams } from "react-router";
+import { useEffect, useState } from "react";
+import { request } from "./inventory";
+import { Link, useStudioQuery } from "./navigation";
 import { projectLink, projectTabs as tabs } from "./routes";
 import { useEditorQuery } from "./EditorRoute";
 import {
@@ -11,13 +13,23 @@ import {
 import "./studioBar.css";
 
 export function StudioBar({
-  project,
+  id,
   active,
 }: {
-  project?: { id: string; name: string };
+  id: string | null;
   active: (typeof tabs)[number] | "Projects" | "Editor" | "Settings";
 }) {
-  const [query] = useSearchParams();
+  const [info, setInfo] = useState<{id: string; name: string}>();
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    request("projects").then(({projects}) => {
+      if (current) setInfo(projects.find((p: {id:string}) => p.id === id));
+    }).catch(() => {});
+    return () => { current = false; };
+  }, [id]);
+  const project = id ? {id, name: info?.id === id ? info.name : "Project"} : null;
+  const query = useStudioQuery();
   const editor = useEditorQuery();
   const current = (name: string) => (active === name ? "page" : undefined);
   return (
