@@ -1,6 +1,7 @@
 //! Durable projects. Only aggregate analysis results are stored. A run publishes its complete
 //! report atomically, so a failing scan never replaces the last good snapshot.
 mod acceptance;
+mod assembly;
 mod delivery;
 use crate::native;
 use crate::sources::{FileInfo, Root, Source};

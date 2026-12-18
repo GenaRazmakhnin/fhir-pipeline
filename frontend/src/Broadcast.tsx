@@ -21,6 +21,7 @@ export const MatrixFeed = createContext<{ frame?: Frame; online: boolean }>({
   online: false,
 });
 export type Frame = RecordInfo & {
+  assembly?: boolean;
   matrix?: import("./validationMatrix").MatrixOutput;
   project: string;
   graph: Pipeline;
@@ -44,6 +45,7 @@ export function useBroadcast() {
   const q = new URLSearchParams(search);
   const project = q.get("project"),
     watch = q.has("watch") && !!project;
+  const follow = !q.has("trace") || !(watch || q.has("matrix"));
   const [latest, set] = useState<Frame>(),
     [online, connect] = useState(false);
   const last = useRef("");
@@ -51,15 +53,29 @@ export function useBroadcast() {
     set(undefined);
     connect(false);
     if (!project || !/^[a-f0-9]{32}$/.test(project)) return;
-    const events = new EventSource("/api/projects/" + project + "/broadcast");
-    events.onmessage = (e) => {
-      connect(true);
-      const data = JSON.parse(e.data) as Frame | null;
-      if (data?.project === project) set(data);
+    if (!follow) return;
+    // Release the HTTP/1 connection in background tabs. On return the stream
+    // starts with a complete frame, including any steps missed while hidden.
+    let events: EventSource | undefined;
+    const sync = () => {
+      events?.close();
+      connect(false);
+      if (document.hidden) return;
+      events = new EventSource("/api/projects/" + project + "/broadcast");
+      events.onmessage = (e) => {
+        connect(true);
+        const data = JSON.parse(e.data) as Frame | null;
+        if (data?.project === project) set(data);
+      };
+      events.onerror = () => connect(false);
     };
-    events.onerror = () => connect(false);
-    return () => events.close();
-  }, [project]);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      document.removeEventListener("visibilitychange", sync);
+      events?.close();
+    };
+  }, [project, follow]);
   const selected = q.has("matrix") ? q.get("trace") : null;
   const [pinned, pin] = useState<Frame>();
   useEffect(() => {
@@ -337,18 +353,34 @@ function Broadcast({
           )}
         </div>
       ) : frame ? (
-        <Trace key={frame.id} frame={frame} />
+        <Trace
+          key={frame.id}
+          frame={frame}
+          delivered={!!current?.resourcePath}
+          validated={!!current?.last?.valid}
+        />
       ) : (
         <div className="cast-empty">
           {trace ? "Opening trace…" : "Waiting for an MCP run"}
-          <small>run_live_mapping · This screen follows automatically</small>
+          <small>
+            Waiting for analysis or graph assembly · This screen follows
+            automatically
+          </small>
         </div>
       )}
     </div>
   );
 }
 
-function Trace({ frame: f }: { frame: Frame }) {
+function Trace({
+  frame: f,
+  delivered,
+  validated,
+}: {
+  frame: Frame;
+  delivered: boolean;
+  validated: boolean;
+}) {
   const [cursor, pick] = useState<number | null>(null),
     [replay, play] = useState(false);
   const code = useRef<HTMLDialogElement>(null);
@@ -368,7 +400,7 @@ function Trace({ frame: f }: { frame: Frame }) {
   const draft =
     proposalIndex >= 0 && index >= proposalIndex ? f.draft : undefined;
   const running = f.state === "running",
-    active = running || replay;
+    active = running || replay || !!f.assembly;
   useEffect(() => {
     if (!replay) return;
     const timer = setTimeout(
@@ -386,9 +418,26 @@ function Trace({ frame: f }: { frame: Frame }) {
     selected.current?.scrollIntoView({ block: "nearest" });
   }, [index]);
   const trail = f.steps.slice(0, index + 1).reverse();
-  const nodes: Block[] = f.graph.nodes.map((node) => {
+  const visible = f.assembly
+    ? f.graph.nodes.slice(0, index + 1)
+    : f.graph.nodes;
+  useEffect(() => {
+    if (f.assembly) {
+      const raf = requestAnimationFrame(() => fit.current());
+      return () => cancelAnimationFrame(raf);
+    }
+  }, [f.assembly, index]);
+  const nodes: Block[] = visible.map((node) => {
     const action = trail.find((s) => s.node === node.id);
     const current = node.id === step.node;
+    const result =
+      !replay &&
+      cursor === null &&
+      (node.data.kind === "server" && delivered
+        ? "Created in OctoFHIR"
+        : node.data.kind === "output" && validated
+        ? "Validated · Agent off"
+        : "");
     return {
       ...node,
       type: "block",
@@ -399,27 +448,31 @@ function Trace({ frame: f }: { frame: Frame }) {
         ...node.data,
         label: library[node.data.kind].title,
         live:
-          action?.title ?? (node.data.kind === "server" ? "Delivery off" : "—"),
+          result ||
+          action?.title ||
+          (node.data.kind === "server" ? "Manual delivery" : "—"),
       },
       className: current
         ? "cast-focus"
         : action?.error
         ? "cast-error"
-        : action
+        : action || result
         ? "cast-done"
         : "cast-idle",
     };
   });
   const focus = nodes.find((n) => n.id === step.node);
   const showResult = index === end && !running;
-  const edges = f.graph.edges.map((e) => ({
-    ...e,
-    animated: e.target === step.node,
-    style: {
-      stroke: e.target === step.node ? "#a392ff" : "#606379",
-      strokeDasharray: e.targetHandle === "context" ? "5 5" : undefined,
-    },
-  }));
+  const edges = f.graph.edges
+    .filter((e) => !f.assembly || visible.some((n) => n.id === e.target))
+    .map((e) => ({
+      ...e,
+      animated: e.target === step.node,
+      style: {
+        stroke: e.target === step.node ? "#a392ff" : "#606379",
+        strokeDasharray: e.targetHandle === "context" ? "5 5" : undefined,
+      },
+    }));
   const jump = (n: number) => {
     play(false);
     pick(n);
@@ -473,7 +526,7 @@ function Trace({ frame: f }: { frame: Frame }) {
                   >
                     <MousePointer2 size={25} fill="#7856df" />
                     <b>
-                      {step.title.startsWith("MCP")
+                      {f.assembly || step.title.startsWith("MCP")
                         ? "Agent"
                         : step.title.includes("FML")
                         ? "Rust"
@@ -492,6 +545,8 @@ function Trace({ frame: f }: { frame: Frame }) {
                 ? "Replay"
                 : running
                 ? "Running"
+                : f.assembly
+                ? "Graph saved"
                 : f.state === "passed"
                 ? "Passed"
                 : f.state === "review"
@@ -564,30 +619,40 @@ function Trace({ frame: f }: { frame: Frame }) {
           )}
         </section>
       </div>
-      <div className="cast-results">
-        <span>
-          Errors{" "}
+      {f.assembly ? (
+        <div className="cast-results">
           <b>
-            {f.before?.errors ?? "—"} →{" "}
-            {showResult ? f.after?.errors ?? "—" : "…"}
+            {visible.length} {visible.length === 1 ? "block" : "blocks"}
           </b>
-        </span>
-        {showResult &&
-          f.coverage?.map((c) => (
-            <span key={c.path}>
-              {c.path}{" "}
-              <b>
-                {c.before}/{c.total} → {c.after}/{c.outTotal}
-              </b>
-            </span>
-          ))}
-        {showResult && f.kept != null && (
+          <span>No FML · Source pinned</span>
+          <small>Draft v{f.revision} · No delivery</small>
+        </div>
+      ) : (
+        <div className="cast-results">
           <span>
-            Fields retained <b>{+f.kept.toFixed(2)}%</b>
+            Errors{" "}
+            <b>
+              {f.before?.errors ?? "—"} →{" "}
+              {showResult ? f.after?.errors ?? "—" : "…"}
+            </b>
           </span>
-        )}
-        <small>Mapping preview · Source unchanged</small>
-      </div>
+          {showResult &&
+            f.coverage?.map((c) => (
+              <span key={c.path}>
+                {c.path}{" "}
+                <b>
+                  {c.before}/{c.total} → {c.after}/{c.outTotal}
+                </b>
+              </span>
+            ))}
+          {showResult && f.kept != null && (
+            <span>
+              Fields retained <b>{+f.kept.toFixed(2)}%</b>
+            </span>
+          )}
+          <small>Mapping preview · Source unchanged</small>
+        </div>
+      )}
     </>
   );
 }

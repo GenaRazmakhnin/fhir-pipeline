@@ -25,7 +25,7 @@ async fn history(
     State(db): State<SqlitePool>,
     Path(project): Path<String>,
 ) -> Result<Json<Value>, StatusCode> {
-    let rows=sqlx::query("SELECT id,revision,snapshot,state,updated,json_extract(frame,'$.path') AS path FROM broadcasts WHERE project=? ORDER BY seq DESC LIMIT 60")
+    let rows=sqlx::query("SELECT id,revision,snapshot,CASE WHEN json_extract(frame,'$.assembly') THEN 'assembled' ELSE state END AS state,updated,json_extract(frame,'$.path') AS path FROM broadcasts WHERE project=? ORDER BY seq DESC LIMIT 60")
  .bind(project).fetch_all(&db).await.map_err(|_|StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(Value::Array(rows.iter().map(|r|json!({
  "id":r.get::<String,_>("id"),"state":r.get::<String,_>("state"),"revision":r.get::<i64,_>("revision"),

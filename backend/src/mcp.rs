@@ -122,6 +122,7 @@ impl Studio {
     fn new(projects: projects::Studio, local: bool) -> Self {
         let mut tool_router = Self::tool_router();
         if !local {
+            tool_router.remove_route("append_block");
             tool_router.remove_route("freeze_mapping");
             tool_router.remove_route("send_to_octofhir");
         }
@@ -194,6 +195,14 @@ struct Frozen {
     file: u8,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+struct AppendBlock {
+    project: String,
+    snapshot: u64,
+    file: u8,
+    revision: u8,
+    kind: String,
+}
 #[derive(Deserialize, schemars::JsonSchema)]
 struct Acceptance {
     project: String,
@@ -442,6 +451,22 @@ impl Studio {
         Ok(json!({"run":data["run"],"files":rows,"topFindings":findings,"truncated":truncated,"studioPath":format!("/?project={}&run={}",p.project,p.run)}).to_string())
     }
     #[tool(
+        description = "Local only. Append one block and publish its graph to Live. Begin with revision 0 in an empty project. Use the same completed snapshot and file index, and each returned revision. Order: directory, summary, transform (no FML), validate, output, server. Never sends resources."
+    )]
+    async fn append_block(&self, Parameters(p): Parameters<AppendBlock>) -> Reply {
+        self.projects
+            .append_block(
+                &p.project,
+                p.snapshot,
+                usize::from(p.file),
+                p.revision,
+                &p.kind,
+            )
+            .await
+            .map(|v| v.to_string())
+            .map_err(|(_, axum::Json(v))| v["error"].as_str().unwrap_or(ERROR).to_owned())
+    }
+    #[tool(
         description = "Local only. On explicit approval, freeze the passing preview for this exact trace as a new revision. Requires confirm=true. Does not deliver."
     )]
     async fn freeze_mapping(&self, Parameters(p): Parameters<Acceptance>) -> Reply {
@@ -508,13 +533,10 @@ mod tests {
     #[tokio::test]
     async fn http_is_token_protected_and_rejects_browser_origins() {
         let remote = Studio::new(projects::test_studio(), false);
-        assert!(
-            !remote
-                .tool_router
-                .list_all()
-                .iter()
-                .any(|t| matches!(t.name.as_ref(), "freeze_mapping" | "send_to_octofhir"))
-        );
+        assert!(!remote.tool_router.list_all().iter().any(|t| matches!(
+            t.name.as_ref(),
+            "append_block" | "freeze_mapping" | "send_to_octofhir"
+        )));
         let app = endpoint("test", projects::test_studio());
         for (token, origin, expected) in [
             ("Bearer wrong", false, StatusCode::UNAUTHORIZED),
@@ -537,7 +559,7 @@ mod tests {
     #[test]
     fn live_tool_exposes_field_reasons() {
         let tools = Studio::tool_router().list_all();
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 15);
         assert!(trace_route("../bad", "freeze").is_err());
         let live = tools
             .iter()
