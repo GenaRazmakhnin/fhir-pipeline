@@ -1,7 +1,6 @@
 export const projectTabs = [
   "Overview",
   "Pipeline",
-  "Live",
   "Files",
   "Runs",
   "Versions",
@@ -11,8 +10,7 @@ export type ProjectTab = (typeof projectTabs)[number];
 export function reportTab(query: URLSearchParams) {
   return (
     projectTabs.find(
-      (t) =>
-        t !== "Pipeline" && t !== "Live" && t.toLowerCase() === query.get("tab")
+      (t) => t !== "Pipeline" && t.toLowerCase() === query.get("tab")
     ) ?? "Overview"
   );
 }
@@ -51,8 +49,7 @@ export function projectLink(
     )
       return "?" + editor;
     params.set("editor", "");
-  } else if (tab === "Live") params.set("watch", "");
-  else if (tab !== "Overview") params.set("tab", tab.toLowerCase());
+  } else if (tab !== "Overview") params.set("tab", tab.toLowerCase());
   return "?" + params;
 }
 
@@ -71,4 +68,11 @@ export function contractLink(
   });
   if (file !== undefined) query.set("file", String(file));
   return "?" + query;
+}
+
+export function activityLink(project: string, query: URLSearchParams) {
+  const target = new URLSearchParams({ project, watch: "" });
+  const run = query.get("run");
+  if (run && /^\d+$/.test(run)) target.set("run", run);
+  return "?" + target;
 }

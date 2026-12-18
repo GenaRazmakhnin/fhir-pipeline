@@ -6,7 +6,7 @@ import {
   branchTarget,
   sourcesOf,
 } from "./branches";
-import { MatrixFeed, useBroadcast } from "./Broadcast";
+import { AgentActivity, MatrixFeed, useBroadcast } from "./Broadcast";
 import { Link, useLocation, useBlocker } from "react-router";
 import { EditorRoute, useEditorQuery } from "./EditorRoute";
 import { editorRoute, isSourceView } from "./routes";
@@ -557,6 +557,7 @@ function Studio({ workspace }: { workspace?: OpenProject }) {
                 }}
               />
             )}
+            <AgentActivity project={workspace.id} />
             <span className="status">
               {savedVersion ? "Version " + savedVersion : "New pipeline"}
             </span>
@@ -987,7 +988,9 @@ export default function App() {
           inert={!current}
         >
           <ReactFlowProvider key={editor}>
-            {id ? <ProjectEditor id={id} /> : <Studio />}
+            <MatrixFeed.Provider value={{ frame, online }}>
+              {id ? <ProjectEditor id={id} /> : <Studio />}
+            </MatrixFeed.Provider>
           </ReactFlowProvider>
         </div>
       )}

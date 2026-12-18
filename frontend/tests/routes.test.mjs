@@ -65,3 +65,33 @@ test("contract links preserve exact snapshot, type and optional first file", asy
     assert.equal(q.get("file"), file === undefined ? null : String(file));
   }
 });
+
+test("agent activity runs inside Pipeline and returns to the exact draft", async () => {
+  const { projectTabs, activityLink } = await import("../src/routes.ts");
+  assert.deepEqual(projectTabs, [
+    "Overview",
+    "Pipeline",
+    "Files",
+    "Runs",
+    "Versions",
+  ]);
+  const draft = new URLSearchParams("project=p&editor&run=8&file=3&version=2");
+  const watch = activityLink("p", draft);
+  assert.equal(editorRoute(watch), null);
+  assert.equal(new URLSearchParams(watch).has("watch"), true);
+  assert.equal(
+    projectLink(
+      "p",
+      "Pipeline",
+      new URLSearchParams(watch + "&trace=abc"),
+      draft
+    ),
+    "?" + draft
+  );
+  assert.equal(
+    editorRoute(
+      projectLink("p", "Pipeline", new URLSearchParams("project=p&watch"))
+    ),
+    editorRoute("?project=p&editor")
+  );
+});

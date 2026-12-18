@@ -1,8 +1,10 @@
-import { createContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Background, ReactFlow, ViewportPortal } from "@xyflow/react";
 import { Radio, RotateCcw, MousePointer2, Braces, X } from "lucide-react";
 import { library, nodeTypes, type Block, type Pipeline } from "./blocks";
+import { useEditorQuery } from "./EditorRoute";
+import { projectLink, activityLink } from "./routes";
 import { StudioBar } from "./StudioBar";
 import { request } from "./inventory";
 import { LiveMapping, type LiveDraft } from "./LiveMapping";
@@ -38,6 +40,22 @@ export type Frame = RecordInfo & {
   }[];
   draft?: LiveDraft;
 };
+
+export function AgentActivity({ project }: { project: string }) {
+  const { frame } = useContext(MatrixFeed);
+  const editor = useEditorQuery();
+  if (!frame || frame.project !== project) return null;
+  return (
+    <Link
+      className="agent-activity"
+      to={activityLink(project, editor)}
+      title={frame.path}
+    >
+      <Radio size={14} />
+      {frame.state === "running" ? "Watch agent" : "Agent history"}
+    </Link>
+  );
+}
 
 export function useBroadcast() {
   const { search } = useLocation(),
@@ -108,12 +126,10 @@ export function useBroadcast() {
       frame.state === "running" &&
       q.has("editor") &&
       !watch &&
-      !document.querySelector("dialog[open]") &&
+      !document.querySelector("dialog[open], .cb-screen") &&
       !document.activeElement?.matches("input,textarea,[contenteditable=true]")
     ) {
-      const target = new URLSearchParams({ project: frame.project, watch: "" });
-      if (q.has("run")) target.set("run", q.get("run")!);
-      navigate("?" + target);
+      navigate(activityLink(frame.project, q));
     }
   }, [frame, search]);
   return {
@@ -147,7 +163,9 @@ function Broadcast({
     [archived, read] = useState<Frame>(),
     [error, warn] = useState("");
   const root = "projects/" + project + "/broadcasts";
-  const url = "?project=" + project + "&watch";
+  const query = new URLSearchParams(useLocation().search);
+  const editor = useEditorQuery();
+  const url = activityLink(project, query);
   useEffect(() => {
     request("projects")
       .then((data) =>
@@ -238,11 +256,20 @@ function Broadcast({
     progress?.trace === completed && !pending ? progress : undefined;
   return (
     <div className="studio cast">
-      <StudioBar project={{ id: project, name }} active="Live" />
+      <StudioBar project={{ id: project, name }} active="Pipeline" />
       <div className="cast-bar">
+        <Link to={projectLink(project, "Pipeline", query, editor)}>
+          ← Back to editor
+        </Link>
         <span className={online ? "connected" : ""}>
           <Radio size={15} />
-          {trace ? "History" : online ? "Live MCP" : "Connecting…"}
+          {trace
+            ? "Agent history"
+            : online
+            ? frame?.state === "running"
+              ? "Agent running"
+              : "Agent activity"
+            : "Connecting…"}
         </span>
         {frame && !pending && (
           <>

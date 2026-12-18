@@ -163,7 +163,7 @@ With the API serving `examples/sources` and Vite running, open [Observation deci
 
 ### Watch a mapping run
 
-Open Live in a project on the viewing computer. Use the built-in MCP command above. Call run_live_mapping with the project ID, completed snapshot, zero-based file index from get_findings and saved revision from list_versions. Optionally pass draft with map and decisions. The run checks the source against the snapshot, previews the graph and skips delivery. It never replaces the saved revision.
+Open Pipeline in a project. A running MCP session shows its steps on the graph. Use **Back to editor** to resume editing and **Agent history** to review previous sessions. Use the built-in MCP command above. Call run_live_mapping with the project ID, completed snapshot, zero-based file index from get_findings and saved revision from list_versions. Optionally pass draft with map and decisions. The run checks the source against the snapshot, previews the graph and skips delivery. It never replaces the saved revision.
 
 The browser follows project events over SSE. At the proposal step it shows the affected fields, reasons and matching FML excerpts. These excerpts help locate rules. They do not prove a rule fired for each resource. The saved version remains unchanged. The latest frame includes the graph and all steps so far. **Replay steps** uses the recorded steps without running FML again. History lists the latest 60 runs. SQLite retains traces including filenames, FML drafts and reasons. Keep patient values out of those fields. Settings shows the database location on the API host. Only run_live_mapping publishes these traces. The paired decision editor is separate.
 

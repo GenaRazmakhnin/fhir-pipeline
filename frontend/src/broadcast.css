@@ -334,3 +334,11 @@
   color: inherit;
   font-weight: 650;
 }
+.studio .project-tools .agent-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #5546c9;
+  white-space: nowrap;
+}
