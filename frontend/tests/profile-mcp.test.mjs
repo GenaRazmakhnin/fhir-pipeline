@@ -133,4 +133,37 @@ test("MCP US Core decisions, profile constraints and derived overrides use pinne
     true,
   );
   assert.deepEqual(await readdir(directory), []);
+  const blocked = await call("propose_mapping", {
+    ...args,
+    map: "",
+    decisions: [
+      {
+        source: "Observation",
+        target: path,
+        action: "needs_input",
+        reason: "Reference unavailable",
+        needed: "Verified patient key",
+      },
+    ],
+  });
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.valid, false);
+  assert.equal(blocked.unchangedRecheck.profileFailed, report.profileFailed);
+  assert.equal(blocked.unchangedRecheck.conflicts, report.conflicts);
+  assert.equal(blocked.unchangedRecheck.baseFailed, 0);
+  const { reviewKey } = await import("../src/reviewKey.ts");
+  assert.equal(blocked.reviewKey, reviewKey(bundle, policy));
+  assert.notEqual(
+    blocked.reviewKey,
+    reviewKey(bundle, { ...policy, mode: "first" }),
+  );
+  assert.notEqual(
+    blocked.reviewKey,
+    reviewKey({ ...bundle, entry: bundle.entry.slice(1) }, policy),
+  );
+  const snapshot = JSON.parse(
+    await readFile(join(directory, "live.json"), "utf8"),
+  );
+  assert.equal(snapshot.map, "");
+  assert.ok(!JSON.stringify(snapshot).includes("private-test-value"));
 });

@@ -78,9 +78,11 @@ function RepairTrace({ rt }: { rt: Runtime }) {
         <small>
           {running
             ? event?.title
-            : event?.failed
-              ? event.title
-              : "Review draft"}
+            : needed
+              ? "Needs input"
+              : event?.failed
+                ? event.title
+                : "Review draft"}
         </small>
       </div>
       <div className="trace-chain">
@@ -98,13 +100,15 @@ function RepairTrace({ rt }: { rt: Runtime }) {
               <strong>
                 {waiting
                   ? "Loading…"
-                  : event?.failed && !hasDraft
-                    ? needed
-                      ? "Needs input"
-                      : "Stopped"
-                    : hasDraft
-                      ? "FML received"
-                      : "No edit"}
+                  : needed
+                    ? "No FML"
+                    : event?.failed && !hasDraft
+                      ? needed
+                        ? "Needs input"
+                        : "Stopped"
+                      : hasDraft
+                        ? "FML received"
+                        : "No edit"}
               </strong>
             </div>
           </>
@@ -120,7 +124,14 @@ function RepairTrace({ rt }: { rt: Runtime }) {
       </div>
       {needed ? (
         <div className="trace-note">
-          {needed.target} · {needed.needed}
+          {latest?.recheck && latest.profiles
+            ? latest.profiles.profileFailed +
+              " profile failures · " +
+              latest.profiles.conflicts +
+              " conflicts · " +
+              latest.profiles.unmatched +
+              " unmatched"
+            : needed.target + " · " + needed.needed}
         </div>
       ) : job.freshFile && rules?.length ? (
         <div className="trace-note">
@@ -414,6 +425,7 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
   if (!session) return null;
   const { selected, attempts, steps, running } = session;
   const a = attempts[selected];
+  const current = attempts.at(-1);
   const baseline = !!session.job.code.trim() || session.job.passthrough;
   return (
     <div className="loop">
@@ -458,19 +470,66 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
               </button>
             ))}
           </div>
+          {a?.profiles && (
+            <div className="route-audit">
+              <b>Profile decisions · {a.profiles.mode.toUpperCase()}</b>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Rule</th>
+                    <th>Hits</th>
+                    <th>Applied</th>
+                    <th>Failed</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {a.profiles.routes
+                    .filter((r) => r.enabled)
+                    .map((r) => (
+                      <tr key={r.id}>
+                        <td>{r.label}</td>
+                        <td>{r.matched}</td>
+                        <td>{r.assigned}</td>
+                        <td>{r.failed}</td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+              {current?.recheck && current.profiles && (
+                <div className="recheck-note">
+                  <b>Rechecked · no FML applied</b>
+                  <br />
+                  R4 failures {attempts[0].profiles?.baseFailed} →{" "}
+                  {current.profiles.baseFailed} · Profile failures{" "}
+                  {attempts[0].profiles?.profileFailed} →{" "}
+                  {current.profiles.profileFailed}
+                  <br />
+                  Conflicts {attempts[0].profiles?.conflicts} →{" "}
+                  {current.profiles.conflicts} · Unmatched{" "}
+                  {attempts[0].profiles?.unmatched} →{" "}
+                  {current.profiles.unmatched}
+                </div>
+              )}
+            </div>
+          )}
+          {a?.profiles && (
+            <ProfileReport result={a.profiles} before={session.job.before} />
+          )}
           {session.calls.map((call, i) =>
             call.version === undefined || call.version === selected ? (
               <Decisions key={i} call={call} />
             ) : null,
           )}
-          {a?.profiles && (
-            <ProfileReport result={a.profiles} before={session.job.before} />
-          )}
+
           {a?.report && selected > 0 && attempts[selected - 1]?.report && (
             <Comparison
               before={attempts[selected - 1].report!}
               after={a.report}
-              label="WASM · before → draft"
+              label={
+                a.recheck
+                  ? "WASM · original → recheck"
+                  : "WASM · before → draft"
+              }
             />
           )}
           {!!a && (
@@ -485,35 +544,46 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
                   >
                     {i === 0 && baseline
                       ? "Original"
-                      : "v" + (i + (baseline ? 0 : 1))}{" "}
+                      : v.recheck
+                        ? "Unchanged"
+                        : "v" + (i + (baseline ? 0 : 1))}{" "}
                     {v.report?.valid ? "✓" : v.failure || v.report ? "!" : ""}
                   </button>
                 ))}
               </div>
-              <div className="tabs">
-                {["Changes", "FML", "Output"].map((t) => (
-                  <button
-                    key={t}
-                    className={tab === t ? "chosen" : ""}
-                    onClick={() => view(t)}
-                  >
-                    {t}
-                  </button>
-                ))}
-              </div>
-              {tab === "Changes" ? (
-                <Changes
-                  before={attempts[selected - 1]?.code || session.job.code}
-                  after={a.code}
-                />
+              {a.recheck ? (
+                <p>
+                  No safe mapping was proposed. Source values were preserved.
+                </p>
               ) : (
-                <pre>
-                  {tab === "FML"
-                    ? a.code
-                    : a.output === undefined
-                      ? "No output"
-                      : inventory(a.output).paths.join("\n")}
-                </pre>
+                <>
+                  {" "}
+                  <div className="tabs">
+                    {["Changes", "FML", "Output"].map((t) => (
+                      <button
+                        key={t}
+                        className={tab === t ? "chosen" : ""}
+                        onClick={() => view(t)}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                  {tab === "Changes" ? (
+                    <Changes
+                      before={attempts[selected - 1]?.code || session.job.code}
+                      after={a.code}
+                    />
+                  ) : (
+                    <pre>
+                      {tab === "FML"
+                        ? a.code
+                        : a.output === undefined
+                          ? "No output"
+                          : inventory(a.output).paths.join("\n")}
+                    </pre>
+                  )}
+                </>
               )}
               {a.output !== undefined && (
                 <CoverageButton

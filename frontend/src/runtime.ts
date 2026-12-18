@@ -1,3 +1,4 @@
+import { reviewKey } from "./reviewKey";
 import { checkProfiles } from "./profiles";
 import type { Policy, ProfileResult } from "./profileTypes";
 import { activePolicy, validateOutput } from "./profilePolicy";
@@ -371,6 +372,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
       });
       let blocked: Block | undefined;
       let data: unknown;
+      let original: unknown;
       let report: Report | undefined;
       let validation: Block | undefined;
       let mappingPolicy: Policy | undefined;
@@ -399,6 +401,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
             data = await request(
               "sources/file?path=" + encodeURIComponent(draft.file),
             );
+            original = data;
             change.input = data;
             change.name = draft.file;
             change.status = draft.file;
@@ -491,6 +494,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
               mappingPolicy,
               code: "",
               freshFile: draft.file,
+              reviewKey: policy ? reviewKey(original, policy) : undefined,
               passthrough,
             });
             return;

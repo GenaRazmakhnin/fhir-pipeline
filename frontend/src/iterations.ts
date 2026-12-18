@@ -1,3 +1,4 @@
+import { reviewKey } from "./reviewKey";
 import { validateOutput } from "./profilePolicy";
 import type { Policy, ProfileResult } from "./profileTypes";
 import { proposal, type Exchange, type Audit } from "./audit";
@@ -9,6 +10,7 @@ import type { Report } from "./runtime";
 
 export type Job = {
   freshFile?: string;
+  reviewKey?: string;
   policy?: Policy;
   before?: ProfileResult;
   declare?: boolean;
@@ -31,6 +33,7 @@ type Attempt = {
   profiles?: ProfileResult;
   failure?: string;
   kept?: number | null;
+  recheck?: boolean;
 };
 type Step = {
   index: number;
@@ -94,8 +97,8 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
       await new Promise((resolve) => setTimeout(resolve, 850));
       if (!current()) throw new Error("Cancelled");
     }
-    async function evaluate() {
-      const attempt: Attempt = { code };
+    async function evaluate(recheck = false) {
+      const attempt: Attempt = { code, recheck };
       attempts.push(attempt);
       index = attempts.length - 1;
 
@@ -122,7 +125,11 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
       }
       await step(
         job.validation || job.id,
-        job.freshFile && !code ? "Validate source" : "Validate output",
+        recheck
+          ? "Revalidate unchanged input"
+          : job.freshFile && !code
+            ? "Validate source"
+            : "Validate output",
         job.profile || "FHIRSchema · R4",
       );
       if (job.policy)
@@ -142,6 +149,23 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
       attempt.output = checkedOutput.output;
       attempt.profiles = checkedOutput.profiles;
       const { checked, valid, issues: diagnostics } = attempt.report;
+      if (attempt.profiles && !recheck) {
+        for (const r of attempt.profiles.routes
+          .filter((r) => r.enabled)
+          .slice(0, 8)) {
+          await step(
+            job.validation || job.id,
+            r.label,
+            r.matched +
+              " matched · " +
+              r.assigned +
+              " assigned · " +
+              r.failed +
+              " failed",
+            r.failed > 0,
+          );
+        }
+      }
       if (
         index &&
         attempts[0].output !== undefined &&
@@ -162,7 +186,14 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
         valid ? "Validation passed" : "Validation failed",
         valid
           ? checked + " checked · " + diagnostics.length + " issues"
-          : diagnostics[0]?.path + " · " + diagnostics[0]?.message,
+          : attempt.profiles
+            ? attempt.profiles.profileFailed +
+              " failed · " +
+              attempt.profiles.conflicts +
+              " conflicts · " +
+              attempt.profiles.unmatched +
+              " unmatched"
+            : diagnostics[0]?.path + " · " + diagnostics[0]?.message,
         !valid,
       );
     }
@@ -185,6 +216,14 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
         if (!current()) return;
         if (!result || result.file !== job.freshFile)
           throw Error("No current MCP proposal for this file.");
+        if (
+          result.reviewKey &&
+          result.reviewKey !==
+            (job.reviewKey ?? reviewKey(job.input, job.policy))
+        )
+          throw Error(
+            "This MCP review belongs to a different input or profile policy. Request a new review.",
+          );
         const call: Exchange = {
           prompt: "External agent via MCP · " + result.time,
           response: JSON.stringify(
@@ -211,6 +250,14 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
             parsed.decisions.find((d) => d.needed)?.needed,
             true,
           );
+          if (job.policy && job.passthrough && !code && attempts[0]?.report) {
+            await step(
+              job.id,
+              "No FML applied",
+              "Keep the original resources and contract unchanged",
+            );
+            await evaluate(true);
+          }
           return;
         }
         const candidate = parsed.code;

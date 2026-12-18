@@ -671,3 +671,34 @@ header .export:hover {
   cursor: pointer;
   font-weight: 600;
 }
+.route-audit {
+  margin-top: 12px;
+  color: #3b405d;
+  font-size: 13px;
+}
+.route-audit table {
+  width: 100%;
+  font-size: 12px;
+  background: white;
+  margin-top: 6px;
+  border-collapse: collapse;
+}
+.route-audit :is(th, td) {
+  padding: 6px 8px;
+  text-align: right;
+  border-bottom: 1px solid #ededf6;
+}
+.route-audit :is(th, td):first-child {
+  text-align: left;
+}
+.recheck-note {
+  margin-top: 10px;
+  background: #fff4df;
+  color: #88520a;
+  padding: 11px 14px;
+  border-radius: 10px;
+  line-height: 1.6;
+}
+.loop:has(.route-audit) .steps {
+  max-height: 135px;
+}

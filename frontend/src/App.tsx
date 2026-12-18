@@ -231,7 +231,9 @@ function Studio() {
   useEffect(() => {
     if (demoReady) {
       build(false);
-      start();
+      const name = rt.records.input?.name;
+      if (name && params.get("review") === name) rt.mapFile("input", name);
+      else start();
     }
   }, [demoReady]);
   const locked = rt.frozen || building;

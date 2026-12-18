@@ -1,3 +1,4 @@
+import { reviewKey } from "../frontend/src/reviewKey.ts";
 import { profileTools, manifest, resolvePolicy } from "./profile-tools.mjs";
 import { validateOutput } from "../frontend/src/profilePolicy.ts";
 import { checkProfiles } from "../frontend/src/profiles.ts";
@@ -194,10 +195,35 @@ export async function createServer({ get = api, directory = store } = {}) {
         time: new Date().toISOString(),
         valid: false,
         blocked: draft.blocked,
+        ...(policy ? { reviewKey: reviewKey(input, policy) } : {}),
         issues: 0,
         kept: null,
         findings: [],
       };
+      if (result.blocked && policy && inventory(input).fhir) {
+        const selected = await resolvePolicy(policy);
+        const checked = await validateOutput(input, { policy: selected });
+        result.issues = checked.report.issues.length;
+        result.findings = grouped(checked.report).slice(0, 100);
+        const {
+          valid,
+          checked: count,
+          assignments,
+          baseFailed,
+          profileFailed,
+          conflicts,
+          unmatched,
+        } = checked.profiles;
+        result.unchangedRecheck = {
+          valid,
+          checked: count,
+          assignments,
+          baseFailed,
+          profileFailed,
+          conflicts,
+          unmatched,
+        };
+      }
       if (!result.blocked) {
         if (!draft.code) throw Error("Missing map");
         try {
