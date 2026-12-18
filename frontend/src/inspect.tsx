@@ -393,11 +393,12 @@ function Server({ rt, node }: Props) {
         )}
         {servers.map((t) => (
           <option key={t.id} value={t.id}>
-            {t.name}
+            {t.name}{t.locked ? " · credentials needed" : ""}
           </option>
         ))}
       </select>
       <p>{error || server?.url || "Connection unavailable"}</p>
+      {server?.locked && <p role="alert">Set Basic credentials in Settings on the API host.</p>}
       <a href="?settings" target="_blank" rel="noopener">
         Connection settings ↗
       </a>
@@ -407,7 +408,7 @@ function Server({ rt, node }: Props) {
       </p>
       <button
         className="minor"
-        disabled={!server || checking || !!rt.busy || r?.output === undefined}
+        disabled={!server || server.locked || checking || !!rt.busy || r?.output === undefined}
         onClick={async () => {
           if (
             !server ||
@@ -447,6 +448,7 @@ function Server({ rt, node }: Props) {
         className="primary"
         disabled={
           !server?.writable ||
+          server.locked ||
           checking ||
           !!rt.busy ||
           r?.output === undefined ||

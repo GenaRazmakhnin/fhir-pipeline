@@ -6,7 +6,9 @@ use reqwest::{Client, Url, redirect::Policy};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Row, SqlitePool};
-use std::{env, time::Duration};
+use std::{collections::HashMap, env, sync::Arc, time::Duration};
+use tokio::sync::RwLock;
+type Sessions = Arc<RwLock<HashMap<String, String>>>;
 use std::{
     io::{self, Write},
     path::PathBuf,
@@ -19,6 +21,7 @@ type Error = (StatusCode, Json<Value>);
 struct Catalog {
     db: SqlitePool,
     key: PathBuf,
+    sessions: Sessions,
 }
 
 fn new_id() -> io::Result<String> {
@@ -45,7 +48,41 @@ pub fn router(db: SqlitePool, dir: PathBuf) -> io::Result<Router> {
         .route("/api/destination", get(info).post(send))
         .route("/api/destination/check", axum::routing::post(check))
         .route("/api/destination/configure", axum::routing::post(configure))
-        .with_state(Catalog { db, key }))
+        .with_state(Catalog {
+            db,
+            key,
+            sessions: Sessions::default(),
+        }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Basic {
+    username: String,
+    password: String,
+}
+impl Basic {
+    fn authorization(self) -> Result<String, Error> {
+        if self.username.trim().is_empty()
+            || self.username.contains(':')
+            || self.password.is_empty()
+            || self
+                .username
+                .chars()
+                .chain(self.password.chars())
+                .any(char::is_control)
+            || self.username.len() + self.password.len() > 4096
+        {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                "Enter a Basic username without a colon and a non-empty password",
+            ));
+        }
+        Ok(format!(
+            "Basic {}",
+            STANDARD.encode(format!("{}:{}", self.username, self.password))
+        ))
+    }
 }
 
 #[derive(Deserialize)]
@@ -56,7 +93,12 @@ enum Change {
         url: String,
         auth: String,
         credential: String,
+        basic: Option<Basic>,
         writable: bool,
+    },
+    Unlock {
+        id: String,
+        basic: Basic,
     },
     Remove {
         id: String,
@@ -110,8 +152,13 @@ async fn configure(
             url,
             auth,
             credential,
+            basic,
             writable,
         } => {
+            if basic.is_some() && (auth != "basic" || !credential.is_empty()) {
+                return Err(invalid());
+            }
+            let header = basic.map(Basic::authorization).transpose()?;
             let name = name.trim();
             let url = base(&url).ok_or_else(invalid)?;
             if name.is_empty()
@@ -119,7 +166,7 @@ async fn configure(
                 || name.chars().any(char::is_control)
                 || url.as_str().len() > 2048
                 || !matches!(auth.as_str(), "none" | "basic" | "bearer" | "aidbox")
-                || (auth == "none") != credential.is_empty()
+                || (auth == "none" || header.is_some()) != credential.is_empty()
                 || credential.len() > 40
                 || !credential
                     .bytes()
@@ -142,17 +189,39 @@ async fn configure(
             // Stable IDs prevent a saved workflow from being redirected to another endpoint.
             let id = format!("fhir-{}", new_id().map_err(|_| invalid())?);
             let result=sqlx::query("INSERT OR IGNORE INTO fhir_connections(id,name,url,auth,credential,writable) VALUES(?,?,?,?,?,?)")
-            .bind(id).bind(name).bind(url.as_str()).bind(auth).bind(credential).bind(writable).execute(&c.db).await.map_err(db_error)?;
+            .bind(&id).bind(name).bind(url.as_str()).bind(auth).bind(credential).bind(writable).execute(&c.db).await.map_err(db_error)?;
             if result.rows_affected() == 0 {
                 return Err(error(
                     StatusCode::CONFLICT,
                     "Choose another connection name",
                 ));
             }
+            if let Some(header) = header {
+                c.sessions.write().await.insert(id, header);
+            }
+        }
+        Change::Unlock { id, basic } => {
+            let header = basic.authorization()?;
+            let mut sessions = c.sessions.write().await;
+            if sqlx::query(
+                "SELECT 1 FROM fhir_connections WHERE id=? AND auth='basic' AND credential=''",
+            )
+            .bind(&id)
+            .fetch_optional(&c.db)
+            .await
+            .map_err(db_error)?
+            .is_none()
+            {
+                return Err(error(
+                    StatusCode::NOT_FOUND,
+                    "Basic session connection not found",
+                ));
+            }
+            sessions.insert(id, header);
         }
         Change::Remove { id } => {
             if sqlx::query("DELETE FROM fhir_connections WHERE id=?")
-                .bind(id)
+                .bind(&id)
                 .execute(&c.db)
                 .await
                 .map_err(db_error)?
@@ -161,6 +230,7 @@ async fn configure(
             {
                 return Err(error(StatusCode::NOT_FOUND, "Saved connection not found"));
             }
+            c.sessions.write().await.remove(&id);
         }
     }
     info(State(c)).await
@@ -209,12 +279,23 @@ async fn info(State(c): State<Catalog>) -> Result<Json<Value>, Error> {
             Some(json!({"id":id,"url":u.as_str(),"name":name, "writable":id!="aidbox" || env::var("AIDBOX_ALLOW_WRITE").as_deref()==Ok("true")}))
         })
         .collect::<Vec<_>>();
-    for row in sqlx::query("SELECT id,name,url,auth,writable FROM fhir_connections ORDER BY name")
-        .fetch_all(&c.db)
-        .await
-        .map_err(db_error)?
+    for row in sqlx::query(
+        "SELECT id,name,url,auth,writable,credential FROM fhir_connections ORDER BY name",
+    )
+    .fetch_all(&c.db)
+    .await
+    .map_err(db_error)?
     {
+        let session = row.get::<String, _>("auth") == "basic"
+            && row.get::<String, _>("credential").is_empty();
+        let locked = session
+            && !c
+                .sessions
+                .read()
+                .await
+                .contains_key(row.get::<&str, _>("id"));
         connections.push(json!({
+            "session":session, "locked":locked,
             "id":row.get::<String,_>("id"),"name":row.get::<String,_>("name"),
             "url":row.get::<String,_>("url"),"auth":row.get::<String,_>("auth"),
             "writable":row.get::<bool,_>("writable")
@@ -321,7 +402,7 @@ pub async fn sandbox_create(
             "A single resource and the local OctoFHIR sandbox are required.",
         ));
     }
-    let (client, url, token) = connect(db, "default", true).await?;
+    let (client, url, token) = connect(db, None, "default", true).await?;
     // Create a new resource. Never update an existing record using an input ID.
     resource.as_object_mut().unwrap().remove("id");
     let request = create_request(client, url, token, &kind, &resource, false);
@@ -353,6 +434,7 @@ async fn send(
     }
     let (client, url, token) = connect(
         &c.db,
+        Some(&c.sessions),
         connection.as_deref().unwrap_or("default"),
         !validate_only,
     )
@@ -401,7 +483,8 @@ struct Check {
     connection: String,
 }
 async fn check(State(catalog): State<Catalog>, Json(c): Json<Check>) -> Result<Json<Value>, Error> {
-    let (client, mut url, token) = connect(&catalog.db, &c.connection, false).await?;
+    let (client, mut url, token) =
+        connect(&catalog.db, Some(&catalog.sessions), &c.connection, false).await?;
     url.path_segments_mut()
         .unwrap()
         .pop_if_empty()
@@ -434,6 +517,7 @@ async fn check(State(catalog): State<Catalog>, Json(c): Json<Check>) -> Result<J
 }
 async fn connect(
     db: &SqlitePool,
+    sessions: Option<&Sessions>,
     id: &str,
     write: bool,
 ) -> Result<(Client, Url, Option<String>), Error> {
@@ -463,7 +547,7 @@ async fn connect(
         (
             base(row.get("url")).ok_or_else(missing)?,
             row.get::<String, _>("auth"),
-            format!("FHIR_AUTH_{}_", row.get::<String, _>("credential")),
+            row.get::<String, _>("credential"),
         )
     };
     let client = Client::builder()
@@ -479,18 +563,38 @@ async fn connect(
         })?;
 
     let variable = |suffix: &str| {
-        env::var(format!("{prefix}{suffix}"))
-            .ok()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(credentials)
+        env::var(if prefix.is_empty() {
+            suffix.to_string()
+        } else {
+            format!("FHIR_AUTH_{prefix}_{suffix}")
+        })
+        .ok()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(credentials)
     };
     if auth == "basic" {
-        let pair = format!("{}:{}", variable("USERNAME")?, variable("PASSWORD")?);
-        return Ok((
-            client,
-            url,
-            Some(format!("Basic {}", STANDARD.encode(pair))),
-        ));
+        let header = if prefix.is_empty() {
+            sessions
+                .ok_or_else(credentials)?
+                .read()
+                .await
+                .get(id)
+                .cloned()
+                .ok_or_else(|| {
+                    error(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Enter Basic credentials in Settings on the API host",
+                    )
+                })?
+        } else {
+            Basic {
+                username: variable("USERNAME")?,
+                password: variable("PASSWORD")?,
+            }
+            .authorization()
+            .map_err(|_| credentials())?
+        };
+        return Ok((client, url, Some(header)));
     }
     let mut token = match auth.as_str() {
         "default" => env::var("FHIR_SERVER_TOKEN").ok().filter(|s| !s.is_empty()),
@@ -557,6 +661,7 @@ mod tests {
         Catalog {
             db,
             key: PathBuf::new(),
+            sessions: Sessions::default(),
         }
     }
 
@@ -574,6 +679,7 @@ mod tests {
                 url: url.into(),
                 auth: "aidbox".into(),
                 credential: "DEMO".into(),
+                basic: None,
                 writable: false,
             }))
         };
@@ -618,7 +724,10 @@ mod tests {
         assert!(!v.to_string().contains("DEMO"));
         let id = target["id"].as_str().unwrap();
         assert_eq!(
-            connect(&c.db, id, true).await.unwrap_err().0,
+            connect(&c.db, Some(&c.sessions), id, true)
+                .await
+                .unwrap_err()
+                .0,
             StatusCode::FORBIDDEN
         );
         let _ = configure(
@@ -628,9 +737,102 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(connect(&c.db, id, false).await.is_err());
+        assert!(connect(&c.db, Some(&c.sessions), id, false).await.is_err());
     }
 
+    #[tokio::test]
+    async fn basic_sessions_are_private_and_bound_to_one_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = test_catalog().await;
+        let _router = router(c.db.clone(), dir.path().into()).unwrap();
+        c.key = dir.path().join("settings.key");
+        let key = std::fs::read_to_string(&c.key).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("origin", "http://localhost:5173".parse().unwrap());
+        headers.insert("x-settings-key", key.trim().parse().unwrap());
+        let basic = || Basic {
+            username: "alice".into(),
+            password: "hidden".into(),
+        };
+        let add = |name: &str| {
+            Ok(Json(Change::Add {
+                name: name.into(),
+                url: format!("https://{name}.example.org/fhir"),
+                auth: "basic".into(),
+                credential: String::new(),
+                basic: Some(basic()),
+                writable: false,
+            }))
+        };
+        let _ = configure(State(c.clone()), headers.clone(), add("a"))
+            .await
+            .unwrap();
+        let Json(v) = configure(State(c.clone()), headers.clone(), add("b"))
+            .await
+            .unwrap();
+        let expected = "Basic YWxpY2U6aGlkZGVu";
+        for secret in ["alice", "hidden", expected] {
+            assert!(!v.to_string().contains(secret));
+        }
+        let targets = v["connections"].as_array().unwrap();
+        let a = targets[targets.len() - 2]["id"].as_str().unwrap();
+        let b = targets.last().unwrap()["id"].as_str().unwrap();
+        assert_eq!(
+            connect(&c.db, Some(&c.sessions), a, false)
+                .await
+                .unwrap()
+                .2
+                .as_deref(),
+            Some(expected)
+        );
+        assert_eq!(
+            connect(&c.db, Some(&c.sessions), a, true)
+                .await
+                .unwrap_err()
+                .0,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM fhir_connections WHERE credential=''"
+            )
+            .fetch_one(&c.db)
+            .await
+            .unwrap(),
+            2
+        );
+        c.sessions.write().await.clear();
+        assert!(connect(&c.db, Some(&c.sessions), a, false).await.is_err());
+        let Json(v) = configure(
+            State(c.clone()),
+            headers.clone(),
+            Ok(Json(Change::Unlock {
+                id: b.into(),
+                basic: basic(),
+            })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(v["connections"][targets.len() - 2]["locked"], true);
+        assert_eq!(v["connections"][targets.len() - 1]["locked"], false);
+        assert!(connect(&c.db, Some(&c.sessions), a, false).await.is_err());
+        assert_eq!(
+            connect(&c.db, Some(&c.sessions), b, false)
+                .await
+                .unwrap()
+                .2
+                .as_deref(),
+            Some(expected)
+        );
+        let _ = configure(
+            State(c.clone()),
+            headers,
+            Ok(Json(Change::Remove { id: b.into() })),
+        )
+        .await
+        .unwrap();
+        assert!(c.sessions.read().await.is_empty());
+    }
     #[test]
     fn only_single_resource_creates() {
         assert_eq!(
