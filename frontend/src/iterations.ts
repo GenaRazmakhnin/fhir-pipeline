@@ -1,3 +1,5 @@
+import { validateOutput } from "./profilePolicy";
+import type { Policy, ProfileResult } from "./profileTypes";
 import { proposal, type Exchange, type Audit } from "./audit";
 import { retention } from "./conformance";
 import { useRef, useState } from "react";
@@ -7,6 +9,9 @@ import type { Report } from "./runtime";
 
 export type Job = {
   freshFile?: string;
+  policy?: Policy;
+  before?: ProfileResult;
+  declare?: boolean;
 
   id: string;
   source: string;
@@ -16,12 +21,14 @@ export type Job = {
   code: string;
   profile?: string;
   mappingIG?: Uint8Array;
+  mappingPolicy?: Policy;
   validationIG?: Uint8Array;
 };
 type Attempt = {
   code: string;
   output?: unknown;
   report?: Report;
+  profiles?: ProfileResult;
   failure?: string;
   kept?: number | null;
 };
@@ -101,7 +108,12 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
           code.split("\n").length + " lines · local WASM",
         );
         try {
-          attempt.output = await transform(job.input, code, job.mappingIG);
+          attempt.output = await transform(
+            job.input,
+            code,
+            job.mappingIG,
+            job.mappingPolicy,
+          );
         } catch (e) {
           attempt.failure = e instanceof Error ? e.message : String(e);
           await step(job.id, "Mapping failed", attempt.failure, true);
@@ -113,11 +125,22 @@ export function useIterations(archive: (id: string, entry: Audit) => void) {
         job.freshFile && !code ? "Validate source" : "Validate output",
         job.profile || "FHIRSchema · R4",
       );
-      attempt.report = await validate(
-        attempt.output,
-        job.validationIG,
-        job.profile || undefined,
-      );
+      if (job.policy)
+        await step(
+          job.validation || job.id,
+          "Check profile decisions",
+          job.policy.rules.filter((r) => r.enabled).length + " active rules",
+        );
+      const checkedOutput = await validateOutput(attempt.output, {
+        ig: job.validationIG,
+        profile: job.profile || undefined,
+        policy: job.policy,
+        before: job.before,
+        declare: job.declare && !!code,
+      });
+      attempt.report = checkedOutput.report;
+      attempt.output = checkedOutput.output;
+      attempt.profiles = checkedOutput.profiles;
       const { checked, valid, issues: diagnostics } = attempt.report;
       if (
         index &&

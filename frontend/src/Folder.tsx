@@ -104,14 +104,17 @@ function Pdf({ report }: { report: Assessment }) {
 }
 
 function Report({
+  useFile,
   report,
   focus,
   close,
 }: {
+  useFile?: (file: string) => Promise<void>;
   report: Assessment;
   focus?: string;
   close: () => void;
 }) {
+  const [status, note] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const files = [...report.files].sort(
     (a, b) =>
@@ -220,6 +223,23 @@ function Report({
               {fileFormat(file)} · {num(file.size)} bytes
             </small>
             <h2>{file.path}</h2>
+            {useFile && !file.problem && (
+              <button
+                className="primary"
+                disabled={status === "Loading…"}
+                onClick={async () => {
+                  note("Loading…");
+                  try {
+                    await useFile(file.path);
+                  } catch {
+                    note("Cannot load this file. Rescan the directory.");
+                  }
+                }}
+              >
+                Open in Data contract
+              </button>
+            )}
+            {status && <p>{status}</p>}
             <div className="qa-kpis">
               {(file.checked
                 ? [
@@ -377,10 +397,13 @@ export function Folder({
   const [proposal, receive] = useState<{ file: string; time: string } | null>(
     null,
   );
+  const target = rt.nodes.find(
+    (n) => n.data.kind === "contract" && rt.parent(n.id)?.id === id,
+  );
   const report = scan?.report;
   useEffect(() => {
     receive(null);
-    if (!report || rt.scan.folder) return;
+    if (!report || rt.scan.folder || rt.frozen) return;
     let live = true;
     const check = () =>
       request("agent")
@@ -396,7 +419,7 @@ export function Folder({
       live = false;
       clearInterval(timer);
     };
-  }, [report]);
+  }, [report, rt.frozen, rt.scan.folder]);
   const files = [...(scan?.files ?? [])].sort(
     (a, b) =>
       level(a) - level(b) || b.errors - a.errors || b.checked - a.checked,
@@ -438,6 +461,11 @@ export function Folder({
         </div>
       )}
       <h3>Directory assessment</h3>
+      {!rt.scan.folder && (
+        <a className="minor" href="?profiles" target="_blank" rel="noopener">
+          Explore Observation profiles ↗
+        </a>
+      )}
       <p>
         Inspect structure, types and field coverage. Run R4 checks for detected
         FHIR resources. Analysis stops before mapping.
@@ -535,6 +563,18 @@ export function Folder({
       {report && focus !== undefined && (
         <Report
           report={report}
+          useFile={
+            target && !rt.frozen && !rt.busy
+              ? async (file) => {
+                  const input = await rt.scan.get(
+                    "sources/file?path=" + encodeURIComponent(file),
+                  );
+                  rt.patch(source, { input, name: file, status: file });
+                  set(undefined);
+                  rt.edit(target.id);
+                }
+              : undefined
+          }
           focus={focus || undefined}
           close={() => set(undefined)}
         />

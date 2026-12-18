@@ -1,0 +1,1 @@
+The US Core 6.1.0 R4 package is the HL7 US Core Implementation Guide, distributed under CC0-1.0 as specified in its package.json. Canonical publication https://hl7.org/fhir/us/core/STU6.1/ . Archive SHA-256 f0ac3c6b5169ae829a967a3e75579f20c5b995cdc293aaa4883f124d68e94c25. Used offline by the profile examples and MCP. Terminology bindings are outside the WASM structural checks.

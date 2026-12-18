@@ -1,3 +1,7 @@
+import type { Policy } from "./profileTypes.ts";
+import { derivedDefinition } from "./exportDerived.ts";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import type { Fhir } from "@octofhir/wasm-r4";
 
 async function loadR4() {
@@ -42,12 +46,28 @@ export async function inspectIG(ig: Uint8Array) {
   };
 }
 
+export async function fhirContext(ig?: Uint8Array, policy?: Policy) {
+  const { Fhir } = await engine();
+  const archives = policy?.packages.map((p) => p.bytes) ?? [];
+  if (
+    ig &&
+    !policy?.packages.some(
+      (p) => p.bytes === ig || p.hash === bytesToHex(sha256(ig)),
+    )
+  )
+    archives.push(ig);
+  return Fhir.fromPackages(
+    "R4",
+    archives,
+    policy?.derived.map(derivedDefinition) ?? [],
+  );
+}
 async function withContext<T>(
   ig: Uint8Array | undefined,
   run: (ctx: Fhir) => Promise<T>,
+  policy?: Policy,
 ) {
-  const { Fhir } = await engine();
-  const ctx = await Fhir.fromPackages("R4", ig ? [ig] : []);
+  const ctx = await fhirContext(ig, policy);
   try {
     return await run(ctx);
   } finally {
@@ -114,42 +134,48 @@ export async function transform(
   input: unknown,
   map: string,
   ig?: Uint8Array,
+  policy?: Policy,
 ): Promise<unknown> {
-  return withContext(ig, async (ctx) => {
-    const diagnostics: { severity: string; message: string }[] =
-      ctx.fmlCheck(map);
-    const errors = diagnostics.filter((d) => d.severity === "error");
-    if (errors.length) throw new Error(errors.map((d) => d.message).join("\n"));
-    const results = [];
-    for (const row of Array.isArray(input) ? input : [input]) {
-      const { target, warnings, produced } = await ctx
-        .fmlTransform(map, row)
-        .catch(() => {
+  return withContext(
+    ig,
+    async (ctx) => {
+      const diagnostics: { severity: string; message: string }[] =
+        ctx.fmlCheck(map);
+      const errors = diagnostics.filter((d) => d.severity === "error");
+      if (errors.length)
+        throw new Error(errors.map((d) => d.message).join("\n"));
+      const results = [];
+      for (const row of Array.isArray(input) ? input : [input]) {
+        const { target, warnings, produced } = await ctx
+          .fmlTransform(map, row)
+          .catch(() => {
+            throw new Error(
+              "Execution failed. Check input types and mapping expressions.",
+            );
+          });
+        if (warnings?.length)
           throw new Error(
-            "Execution failed. Check input types and mapping expressions.",
+            "Mapping warnings. Check code translations and source types.",
           );
-        });
-      if (warnings?.length)
-        throw new Error(
-          "Mapping warnings. Check code translations and source types.",
-        );
-      if (produced?.length)
-        throw new Error(
-          "Mapping produced extra resources. Map them into a Bundle to keep all results.",
-        );
-      if (
-        !object(target) ||
-        !target.resourceType ||
-        Object.keys(target).length === 1
-      ) {
-        throw new Error(
-          "No fields mapped. Check the FML source paths against the input structure.",
-        );
+        if (produced?.length)
+          throw new Error(
+            "Mapping produced extra resources. Map them into a Bundle to keep all results.",
+          );
+        if (
+          !object(target) ||
+          !target.resourceType ||
+          Object.keys(target).length === 1
+        ) {
+          throw new Error(
+            "No fields mapped. Check the FML source paths against the input structure.",
+          );
+        }
+        results.push(target);
       }
-      results.push(target);
-    }
-    return Array.isArray(input) ? results : results[0];
-  });
+      return Array.isArray(input) ? results : results[0];
+    },
+    policy,
+  );
 }
 
 export type Issue = {

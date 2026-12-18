@@ -631,3 +631,43 @@ header .export:hover {
   overflow-wrap: anywhere;
   margin: 10px 0;
 }
+.declare-policy {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 12px 0;
+  color: #4d5270;
+}
+.declare-policy input {
+  accent-color: #6552dc;
+}
+.inline-profile.pr-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  font-size: 12px;
+  margin-top: 14px;
+}
+.inline-profile.pr-kpis strong {
+  display: block;
+  font-size: 23px;
+  margin-top: 4px;
+}
+.profile-hint {
+  font-size: 13px;
+  background: #fff6ed;
+  margin-bottom: 8px;
+  padding: 11px 13px;
+  border-radius: 9px;
+  color: #784617;
+  overflow-wrap: anywhere;
+}
+.profile-hint.error {
+  color: #9c334b;
+  background: #fff1f4;
+}
+.profile-hint summary {
+  cursor: pointer;
+  font-weight: 600;
+}

@@ -1,3 +1,7 @@
+import { DependencyPicker, ProfileSummary } from "./ProfileSummary";
+import { ProfileEditor } from "./ProfileEditor";
+import { ProfileReport } from "./ProfileReport";
+import { activePolicy } from "./profilePolicy";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { Comparison } from "./Diagnostics";
 import ContractEditor from "./ContractEditor";
@@ -452,6 +456,11 @@ export function Inspector(
     .ancestors(id)
     .map((n) => rt.records[n.id]?.sourceReport)
     .find(Boolean);
+  const contractNode = rt.ancestors(id).find((n) => n.data.kind === "contract");
+  const contractRecord = contractNode ? rt.records[contractNode.id] : undefined;
+  const active = activePolicy(contractRecord?.policy);
+  const profileResult =
+    kind === "output" && parent ? rt.records[parent.id]?.profiles : r.profiles;
   const comparison =
     kind === "output" && parent ? rt.records[parent.id]?.report : r.report;
   const trace = ["validate", "output", "transform"].includes(kind) &&
@@ -577,6 +586,40 @@ export function Inspector(
           ) : (
             <p>Load a source to inspect its shape and FHIR resources.</p>
           ))}
+        {kind === "contract" && (
+          <>
+            <ProfileEditor
+              input={input}
+              policy={r.policy}
+              linked={pkg?.bytes}
+              disabled={rt.frozen || !!rt.busy}
+              onChange={(policy) => rt.patch(id, { policy })}
+            />
+            {!!r.policy?.packages.length && !rt.frozen && !rt.busy && (
+              <DependencyPicker
+                policy={r.policy}
+                save={(policy) => rt.patch(id, { policy })}
+              />
+            )}
+            {activePolicy(r.policy) && (
+              <label className="declare-policy">
+                <input
+                  type="checkbox"
+                  checked={!!r.declare}
+                  disabled={rt.frozen || !!rt.busy}
+                  onChange={(e) => rt.patch(id, { declare: e.target.checked })}
+                />{" "}
+                Add verified profiles to output meta.profile and revalidate
+              </label>
+            )}
+            {r.profiles && (
+              <>
+                <h3>Incoming resources</h3>
+                <ProfileReport result={r.profiles} />
+              </>
+            )}
+          </>
+        )}
         {(kind === "contract" || kind === "mask") &&
           (input === undefined ? (
             <p>Choose a file and run the preceding blocks first.</p>
@@ -599,7 +642,7 @@ export function Inspector(
               config={r.contract}
               onChange={(contract) => rt.patch(id, { contract })}
               report={r.contractReport}
-              ig={pkg?.bytes}
+              ig={pkg?.bytes ?? r.policy?.packages[0]?.bytes}
             />
           ) : (
             <MaskEditor
@@ -646,6 +689,7 @@ export function Inspector(
                   </button>
                 </div>
                 <FmlEditor
+                  policy={contractRecord?.policy}
                   key={id}
                   value={r.map ?? propose(input)}
                   ig={pkg?.bytes}
@@ -701,16 +745,35 @@ export function Inspector(
             )}
           </>
         )}
+        {(kind === "validate" || kind === "output") && active && (
+          <>
+            <button className="minor" onClick={() => go(contractNode!.id)}>
+              Data contract · {active.rules.filter((r) => r.enabled).length}{" "}
+              active rules
+            </button>
+            {profileResult && (
+              <ProfileSummary
+                key={id}
+                rt={rt}
+                source={rt.ancestors(id).at(-1)?.id}
+                result={profileResult}
+                before={contractRecord?.profiles}
+              />
+            )}
+          </>
+        )}
         {kind === "validate" && (
           <>
-            <h3>Validation profile</h3>
+            <h3>{active ? "Additional profile" : "Validation profile"}</h3>
             <select
               className="field"
               disabled={rt.frozen}
               value={r.profile || ""}
               onChange={(e) => rt.patch(id, { profile: e.target.value })}
             >
-              <option value="">FHIR R4 · base</option>
+              <option value="">
+                {active ? "FHIR R4 + contract profiles" : "FHIR R4 · base"}
+              </option>
               {pkg?.ig?.profiles.map((p) => (
                 <option value={p.url} key={p.url}>
                   {p.name} ({p.type})
@@ -721,7 +784,7 @@ export function Inspector(
               FHIRSchema · structural checks. Terminology bindings are not
               checked.
             </p>
-            {r.report && (
+            {r.report && !active && (
               <>
                 <ConformanceReport
                   input={rt.origin(id)}
@@ -747,7 +810,7 @@ export function Inspector(
             <>
               <RunSummary {...props} />
               <CoverageButton data={r.output} before={rt.origin(id)} />
-              {parent && rt.records[parent.id]?.report && (
+              {!active && parent && rt.records[parent.id]?.report && (
                 <ConformanceReport
                   input={rt.origin(id)}
                   output={r.output}
@@ -761,9 +824,13 @@ export function Inspector(
               <Preview value={r.output} />
             </>
           ) : (
-            <p>Run the pipeline to preview the output.</p>
+            <p>
+              {r.status === "Validation failed"
+                ? "Resolve validation issues before delivery."
+                : "Run the pipeline to preview the output."}
+            </p>
           ))}
-        {comparison && sourceReport && (
+        {comparison && sourceReport && !active && (
           <Comparison
             before={sourceReport}
             after={comparison}

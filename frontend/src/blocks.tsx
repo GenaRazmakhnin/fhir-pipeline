@@ -179,6 +179,7 @@ function BlockCard({ data, id }: NodeProps<Block>) {
   const preview = session?.job.validation === id ? attempt?.report : undefined;
   const failedMap = session?.job.id === id && attempt?.failure;
   const bad =
+    r?.status === "Validation failed" ||
     summary?.error ||
     flagged ||
     failedMap ||

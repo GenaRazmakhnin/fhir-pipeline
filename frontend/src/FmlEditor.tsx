@@ -1,3 +1,5 @@
+import type { Policy } from "./profileTypes";
+import { fhirContext } from "./engine";
 import { useEffect, useRef, useState } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
@@ -39,15 +41,6 @@ const fml = StreamLanguage.define({
   },
 });
 
-async function context(ig?: Uint8Array) {
-  const [api, wasm] = await Promise.all([
-    import("@octofhir/wasm-r4"),
-    import("@octofhir/wasm-r4/octofhir_wasm_bg.wasm?url"),
-  ]);
-  await api.default({ module_or_path: wasm.default });
-  return api.Fhir.fromPackages("R4", ig ? [ig] : []);
-}
-
 type Finding = {
   start: number;
   end: number;
@@ -74,9 +67,10 @@ type Props = {
   value: string;
   onChange: (text: string) => void;
   ig?: Uint8Array;
+  policy?: Policy;
 };
 
-export default function FmlEditor({ value, onChange, ig }: Props) {
+export default function FmlEditor({ value, onChange, ig, policy }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const update = useRef(onChange);
@@ -125,7 +119,7 @@ export default function FmlEditor({ value, onChange, ig }: Props) {
     let ctx: Fhir | undefined;
     setError("");
     setRuntime(undefined);
-    context(ig)
+    fhirContext(ig, policy)
       .then((c) => {
         if (!active) {
           c.free();
@@ -141,7 +135,7 @@ export default function FmlEditor({ value, onChange, ig }: Props) {
       active = false;
       ctx?.free();
     };
-  }, [ig]);
+  }, [ig, policy]);
 
   useEffect(() => {
     const view = editor.current!;

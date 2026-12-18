@@ -22,9 +22,17 @@ test("stdio advertises analysis and proposal tools without invoking an agent", a
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map((t) => t.name).sort(), [
       "compare_coverage",
+      "compare_profiles",
+      "explain_constraint",
+      "inspect_profile",
       "inspect_source",
+      "list_packages",
       "list_sources",
       "propose_mapping",
+      "propose_profile_override",
+      "simulate_decisions",
+      "suggest_profile_rules",
+      "validate_contract",
     ]);
     assert.deepEqual(
       tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name),

@@ -1,3 +1,6 @@
+import { checkProfiles } from "./profiles";
+import type { Policy, ProfileResult } from "./profileTypes";
+import { activePolicy, validateOutput } from "./profilePolicy";
 import { useAssessment } from "./useAssessment";
 import type { Audit } from "./audit";
 import {
@@ -15,6 +18,9 @@ import { propose, transform, validate, inspectIG } from "./engine";
 
 export type Report = Awaited<ReturnType<typeof validate>>;
 export type RecordState = {
+  policy?: Policy;
+  declare?: boolean;
+  profiles?: ProfileResult;
   history?: Audit[];
   sourceReport?: Report;
   autoContract?: boolean;
@@ -150,6 +156,8 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     const { input, name, map, pass, bytes, ig, profile } = r;
     return {
       history: r.history,
+      policy: r.policy,
+      declare: r.declare,
       autoContract: r.autoContract,
       contract: r.contract,
       mask: r.mask,
@@ -209,6 +217,13 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     epoch.current++;
     setBusy("");
     set(initial);
+  }
+
+  function restore(settings: Records) {
+    reset(settings);
+    lockedRef.current = true;
+    lock(true);
+    edit(nodes.find((n) => ["directory", "input"].includes(n.data.kind))?.id);
   }
 
   async function dropFile(id: string, file: File) {
@@ -358,6 +373,10 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
       let data: unknown;
       let report: Report | undefined;
       let validation: Block | undefined;
+      let mappingPolicy: Policy | undefined;
+      let policy: Policy | undefined,
+        before: ProfileResult | undefined,
+        declare = false;
       for (const node of chain) {
         if (token !== epoch.current) return;
         current = node;
@@ -404,6 +423,18 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
               ? info.counts.length + " resource types"
               : info.paths.length + " paths";
         } else if (kind === "contract") {
+          mappingPolicy = state.policy;
+          const active = activePolicy(state.policy);
+          if (active) {
+            if (policy)
+              throw Error("Use one profile decision table per data path.");
+            policy = active;
+            declare = !!state.declare;
+            if (inventory(data).fhir) {
+              before = await checkProfiles(data, policy);
+              change.profiles = before;
+            }
+          }
           // A locked contract stays fixed across source changes, including in Frozen mode.
           change.autoContract = !state.contract || state.autoContract;
           change.contract =
@@ -454,6 +485,10 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
               profile,
               validationIG,
               mappingIG: pkg?.bytes,
+              policy,
+              before,
+              declare,
+              mappingPolicy,
               code: "",
               freshFile: draft.file,
               passthrough,
@@ -473,7 +508,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
               throw new Error(
                 "No automatic mapping for these fields. Enter FML to continue.",
               );
-            data = await transform(data, map, pkg?.bytes);
+            data = await transform(data, map, pkg?.bytes, mappingPolicy);
             change.status = "Mapped";
           }
           report = undefined;
@@ -481,7 +516,16 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
         } else if (kind === "validate") {
           if (state.profile && !pkg)
             throw new Error("Reload the IG or select base R4.");
-          report = await validate(data, pkg?.bytes, state.profile || undefined);
+          const checked = await validateOutput(data, {
+            policy,
+            before,
+            declare,
+            ig: pkg?.bytes,
+            profile: state.profile || undefined,
+          });
+          report = checked.report;
+          data = checked.output;
+          change.profiles = checked.profiles;
           validation = node;
           change.report = report;
           change.previous = state.report ?? state.previous;
@@ -498,7 +542,19 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
           change.status = "Ready to send";
           if (Array.isArray(data))
             throw new Error("Send one resource or a collection Bundle.");
-        } else change.status = "Ready";
+        } else
+          change.status =
+            report?.valid === false ? "Validation failed" : "Ready";
+        if (kind === "contract" && policy && !blocked)
+          change.status =
+            String(policy.rules.filter((r) => r.enabled).length) +
+            " profile rules";
+        if (kind === "validate" && change.profiles)
+          change.status =
+            (report?.valid ? "Passed" : "Failed") +
+            " · " +
+            change.profiles.assignments +
+            " IG checks";
         if (token !== epoch.current) return;
         log((old) => [
           ...old,
@@ -508,11 +564,15 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
             result: change.status ?? "Done",
             failed:
               !!change.contractReport?.violations ||
-              change.report?.valid === false,
+              change.report?.valid === false ||
+              (kind === "output" && report?.valid === false),
             ms: Math.round(performance.now() - started),
           },
         ]);
-        const output = blocked ? undefined : data;
+        const output =
+          blocked || (kind === "output" && report?.valid === false)
+            ? undefined
+            : data;
         set((all) => ({
           ...all,
           [id]: {
@@ -550,6 +610,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     }
   }
   return {
+    nodes,
     edit,
     loop,
     ancestors,
@@ -581,6 +642,7 @@ export function useRuntime(graph: Pipeline, edit: (id?: string) => void) {
     },
     deliver,
     upstream,
+    restore,
     dropFile,
   };
 }

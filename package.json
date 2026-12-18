@@ -10,7 +10,8 @@
     "dev:web": "npm run dev --workspace frontend",
     "build": "cargo build --manifest-path backend/Cargo.toml && npm run build --workspace frontend",
     "assess": "node scripts/assess.mjs",
-    "mcp": "node scripts/mcp.mjs"
+    "mcp": "node scripts/mcp.mjs",
+    "profiles": "node scripts/profile-report.mjs"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

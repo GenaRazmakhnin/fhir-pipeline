@@ -1,3 +1,4 @@
+import { FrozenControls } from "./FrozenControls";
 import { Builder, Execution } from "./Workflow";
 import { Snowflake, PencilLine } from "lucide-react";
 import { CoverageButton } from "./Heatmap";
@@ -50,13 +51,18 @@ import {
 import "./style.css";
 
 const params = new URLSearchParams(location.search);
+const profiles = params.has("profiles");
 const sources =
-  params.has("sources") || params.has("analyze") || params.has("demo");
+  profiles ||
+  params.has("sources") ||
+  params.has("analyze") ||
+  params.has("demo");
 const storageKey = "fhir-pipeline:draft:v4";
 const fit = { padding: 48, maxZoom: 1.16 };
 const dragKey = "application/x-pipeline-block";
 
 function load(): Pipeline {
+  if (profiles) return { ...starter(), title: "Observation profiles" };
   if (sources) return { ...starter(), title: "Source assessment" };
   try {
     const stored = localStorage.getItem(storageKey);
@@ -176,7 +182,7 @@ function Studio() {
   const [open, show] = useState(() => window.innerWidth > 800);
   const [saved, save] = useState(false);
   const [editing, edit] = useState<string | undefined>(
-    sources ? "summary" : undefined,
+    profiles ? "contract" : sources ? "summary" : undefined,
   );
   const flow = useReactFlow<Block, Edge>();
   const canvas = useRef<HTMLElement>(null);
@@ -197,9 +203,40 @@ function Studio() {
     if (params.has("analyze")) analyze();
   }, []);
   const [building, build] = useState(false);
+  const [demoReady, demoSet] = useState(false);
+  useEffect(() => {
+    if (!profiles) return;
+    let live = true;
+    build(true);
+    import("./profileDemo")
+      .then((m) => m.profileDemo(params.get("profiles") === "valid"))
+      .then((data) => {
+        if (!live) return;
+        rt.reset(data);
+        demoSet(true);
+      })
+      .catch(() => {
+        if (live) {
+          build(false);
+          rt.patch("contract", {
+            error:
+              "Cannot load the example. Start the API with examples/sources.",
+          });
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (demoReady) {
+      build(false);
+      start();
+    }
+  }, [demoReady]);
   const locked = rt.frozen || building;
   useEffect(() => {
-    if (!building) return;
+    if (!building || (profiles && !demoReady)) return;
     const timer = setTimeout(() => {
       build(false);
       start();
@@ -301,6 +338,19 @@ function Studio() {
             Sources
           </a>
         )}
+        {profiles && !locked && (
+          <a
+            href={
+              params.get("profiles") === "valid"
+                ? "?profiles"
+                : "?profiles=valid"
+            }
+          >
+            {params.get("profiles") === "valid"
+              ? "Test issues"
+              : "Valid sample"}
+          </a>
+        )}
         {analysis && (
           <button
             className="primary"
@@ -369,7 +419,8 @@ function Studio() {
             </>
           )}
         </button>
-        {!rt.scan.folder && (
+        {!building && <FrozenControls rt={rt} graph={graph} />}
+        {!rt.scan.folder && !profiles && (
           <CoverageButton
             launch
             file={
@@ -379,16 +430,18 @@ function Studio() {
             }
           />
         )}
-        <a
-          className="export"
-          href={
-            "data:application/json;charset=utf-8," + encodeURIComponent(json)
-          }
-          download="pipeline.json"
-        >
-          <Download size={16} />
-          Export layout
-        </a>
+        {!profiles && !locked && (
+          <a
+            className="export"
+            href={
+              "data:application/json;charset=utf-8," + encodeURIComponent(json)
+            }
+            download="pipeline.json"
+          >
+            <Download size={16} />
+            Export layout
+          </a>
+        )}
         <button
           className="minor"
           disabled={
@@ -497,9 +550,7 @@ function Studio() {
             )}
             {locked && (
               <div className="mode">
-                {building
-                  ? "Building workflow…"
-                  : "❄ Frozen · This tab only · Agent off"}
+                {building ? "Building workflow…" : "❄ Frozen · Agent off"}
               </div>
             )}
             <Zoom />

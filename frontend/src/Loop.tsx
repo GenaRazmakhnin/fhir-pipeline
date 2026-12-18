@@ -1,3 +1,4 @@
+import { ProfileReport } from "./ProfileReport";
 import { ScanTrace } from "./Folder";
 
 import { Comparison } from "./Diagnostics";
@@ -154,6 +155,40 @@ export function Cursor({ rt, nodes }: { rt: Runtime; nodes: Block[] }) {
       n.position.y < 360 &&
       n.position.y + 120 > 145,
   );
+  const checked = nodes.find(
+    (n) => n.data.kind === "validate" && rt.records[n.id]?.profiles,
+  );
+  const result = checked && rt.records[checked.id].profiles;
+  if (!s && room && checked && result && !rt.scan.state?.running)
+    return (
+      <ViewportPortal>
+        <button
+          className="repair-trace qa-trace nodrag nopan profile-trace"
+          onClick={() => rt.edit(checked.id)}
+        >
+          <b>
+            Profile validation{" "}
+            <span>{result.valid ? "Passed" : "Needs review"}</span>
+          </b>
+          <div>
+            {[
+              ["R4 checked", result.checked],
+              ["IG checks", result.assignments],
+              ["Conflicts", result.conflicts],
+            ].map(([k, v]) => (
+              <div key={k}>
+                {k}
+                <strong>{v}</strong>
+              </div>
+            ))}
+          </div>
+          <small>
+            {result.issues.find((i) => i.severity === "error")?.message ||
+              result.packages.join(" · ")}
+          </small>
+        </button>
+      </ViewportPortal>
+    );
   if (!s || !s.steps.length)
     return room &&
       rt.scan.state &&
@@ -427,6 +462,9 @@ export function Loop({ rt, job }: { rt: Runtime; job: Job }) {
             call.version === undefined || call.version === selected ? (
               <Decisions key={i} call={call} />
             ) : null,
+          )}
+          {a?.profiles && (
+            <ProfileReport result={a.profiles} before={session.job.before} />
           )}
           {a?.report && selected > 0 && attempts[selected - 1]?.report && (
             <Comparison

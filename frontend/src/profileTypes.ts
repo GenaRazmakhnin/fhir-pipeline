@@ -1,0 +1,70 @@
+export type ProfileInfo = {
+  url: string;
+  name: string;
+  type: string;
+  version?: string;
+  base?: string;
+  required: string[];
+};
+export type PackageInfo = {
+  name: string;
+  version: string;
+  hash: string;
+  profiles: ProfileInfo[];
+  dependencies: Record<string, string>;
+  bytes: Uint8Array;
+};
+export type Decision = {
+  id: string;
+  type: string;
+  expression: string;
+  profile: string;
+  group: "common" | "specific" | "fallback";
+  enabled: boolean;
+  label: string;
+};
+export type Derived = {
+  url: string;
+  name: string;
+  type: string;
+  base: string;
+  required: string[];
+};
+export type Policy = {
+  packages: PackageInfo[];
+  rules: Decision[];
+  derived: Derived[];
+  mode: "unique" | "first" | "collect";
+  strict: boolean;
+};
+export type RouteStat = Decision & {
+  matched: number;
+  assigned: number;
+  failed: number;
+};
+export type ProfileIssue = {
+  severity: "error" | "warning";
+  type: string;
+  path: string;
+  code: string;
+  message: string;
+  hint: string;
+  count: number;
+  profiles: string[];
+  rules: string[];
+};
+export type ProfileResult = {
+  valid: boolean;
+  checked: number;
+  baseFailed: number;
+  profileFailed: number;
+  assignments: number;
+  conflicts: number;
+  unmatched: number;
+  routes: RouteStat[];
+  issues: ProfileIssue[];
+  warnings: string[];
+  packages: string[];
+  mode: Policy["mode"];
+  strict: boolean;
+};
