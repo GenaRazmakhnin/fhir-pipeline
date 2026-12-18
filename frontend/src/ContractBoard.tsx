@@ -1,5 +1,5 @@
 import { contractResources } from "./contractBoardModel";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Plus, Check, Undo2, ArrowRight } from "lucide-react";
 import type { Group } from "./completeness";
 import type {
@@ -20,6 +20,7 @@ type Props = {
   locked: boolean;
   linked: boolean;
   attach: () => void;
+  upload: ReactNode;
   useLinked: () => void;
   add: (profile: ProfileInfo) => void;
   update: (change: Partial<Policy>) => void;
@@ -36,6 +37,7 @@ export function ContractBoard({
   locked,
   linked,
   attach,
+  upload,
   useLinked,
   add,
   update,
@@ -44,12 +46,14 @@ export function ContractBoard({
   simulate,
 }: Props) {
   const [editing, edit] = useState("");
+  const [selected, selectType] = useState("");
   const owners = new Map(
     policy.packages.flatMap((pkg) =>
       pkg.profiles.map((p) => [p.url, pkg] as const)
     )
   );
   const resources = contractResources(groups, policy, result);
+  const activeType = resources.some((r) => r.type === selected) ? selected : "";
   const remaining = resources.filter((r) => r.state === "needs").length;
   function patch(rule: Decision, changes: Partial<Decision>) {
     update({
@@ -77,9 +81,19 @@ export function ContractBoard({
               Use linked IG
             </button>
           )}
-          <button className="cb-attach" disabled={locked} onClick={attach}>
-            <Plus />
-            Add IG
+          <button
+            className="cb-attach"
+            aria-expanded={!!upload}
+            disabled={locked}
+            onClick={attach}
+          >
+            {upload ? (
+              "Cancel"
+            ) : (
+              <>
+                <Plus /> Add IG
+              </>
+            )}
           </button>
         </div>
         {policy.rules.some((r) => r.enabled) && (
@@ -109,18 +123,21 @@ export function ContractBoard({
           </div>
         )}
       </div>
+      {upload}
       {resources.length > 0 && (
         <div className="cb-index">
           <nav aria-label="Resource types">
-            {resources.map(({ type, state }, index) => (
+            {resources.length > 1 && (
+              <button aria-pressed={!activeType} onClick={() => selectType("")}>
+                All
+              </button>
+            )}
+            {resources.map(({ type, state }) => (
               <button
                 key={type}
                 data-tone={state}
-                onClick={() =>
-                  document
-                    .getElementById("cb-type-" + index)
-                    ?.scrollIntoView({ block: "start", behavior: "smooth" })
-                }
+                aria-pressed={activeType === type}
+                onClick={() => selectType(activeType === type ? "" : type)}
               >
                 {type}
               </button>
@@ -147,7 +164,8 @@ export function ContractBoard({
           </button>
         </div>
       )}
-      {resources.map(({ type, group, rules, state, label, stats }, index) => {
+      {resources.map(({ type, group, rules, state, label, stats }) => {
+        if (activeType && activeType !== type) return null;
         const available = profiles.filter(
           (p) => p.type === type && !rules.some((r) => r.profile === p.url)
         );
@@ -157,7 +175,6 @@ export function ContractBoard({
               "cb-group" +
               (!rules.length && !available.length ? " cb-simple" : "")
             }
-            id={"cb-type-" + index}
             data-tone={state}
             key={type}
           >

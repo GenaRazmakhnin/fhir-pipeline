@@ -613,8 +613,8 @@ export function ProfileEditor({
   const [declareProfiles, setDeclare] = useState(!!declare);
   const q = useEditorQuery();
   const [live, showLive] = useState(q.has("live"));
-  const picker = useRef<HTMLInputElement>(null),
-    importer = useRef<HTMLInputElement>(null);
+  const [addingIG, showIG] = useState(false);
+  const importer = useRef<HTMLInputElement>(null);
   const [table, showTable] = useState(false);
   const [draft, set] = useState(policy ?? blank),
     [tab, go] = useState(initialType && groups.length ? 6 : 5),
@@ -723,7 +723,10 @@ export function ProfileEditor({
       }
       if (next.length === draft.packages.length)
         warn("That package is already attached.");
-      else update({ packages: next });
+      else {
+        update({ packages: next });
+        showIG(false);
+      }
     } catch {
       warn(
         "Could not load the selection. Check that each archive is a supported R4 IG package."
@@ -811,9 +814,34 @@ export function ProfileEditor({
       US Core presets · {presets.length}
     </button>
   );
+  const packageInput = (
+    <label
+      className="cb-upload"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        if (!locked && e.dataTransfer.files.length)
+          void attach(Array.from(e.dataTransfer.files));
+      }}
+    >
+      <span>Drop R4 packages here or choose .tgz files</span>
+      <input
+        type="file"
+        multiple
+        disabled={locked}
+        aria-label="IG packages"
+        accept=".tgz,.gz"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? []);
+          e.target.value = "";
+          if (files.length) void attach(files);
+        }}
+      />
+    </label>
+  );
   return (
     <section
-      className={"pe-modal cb-screen" + (tab === 5 ? " cb-dark" : "")}
+      className={"pe-modal cb-screen" + (tab === 5 ? " cb-profiles" : "")}
       aria-label="Data contract"
       onKeyDown={(e) => e.stopPropagation()}
     >
@@ -896,19 +924,6 @@ export function ProfileEditor({
           }
         }}
       />
-      <input
-        ref={picker}
-        type="file"
-        hidden
-        multiple
-        aria-label="IG packages"
-        accept=".tgz,.gz"
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? []);
-          e.target.value = "";
-          if (files.length) void attach(files);
-        }}
-      />
       {live && (
         <LiveDecisions
           policy={draft}
@@ -939,7 +954,11 @@ export function ProfileEditor({
             result={result}
             locked={locked}
             linked={!!linked && !draft.packages.some((p) => p.bytes === linked)}
-            attach={() => picker.current?.click()}
+            attach={() => {
+              showIG(!addingIG);
+              warn("");
+            }}
+            upload={addingIG ? packageInput : null}
             useLinked={() => linked && attach([linked])}
             update={update}
             advanced={() => go(0)}
@@ -980,13 +999,7 @@ export function ProfileEditor({
                       Use linked IG
                     </button>
                   )}
-                  <button
-                    className="primary"
-                    onClick={() => picker.current?.click()}
-                  >
-                    <Upload />
-                    Add packages
-                  </button>
+                  {packageInput}
                 </div>
               </div>
               <div className="pe-row pe-card">
